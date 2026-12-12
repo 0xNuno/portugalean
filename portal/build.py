@@ -25,10 +25,16 @@ import json
 import re
 import shutil
 import sqlite3
+import sys
 from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, urlencode
+
+# Feature modules (portal/features/) import this module as `build`; run as a script it is
+# __main__, and a second import would make a second, empty copy of SITE and the helpers.
+sys.modules.setdefault("build", sys.modules[__name__])
+import features  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = Path(__file__).resolve().parent
@@ -298,6 +304,23 @@ class Corpus:
                 self.incoming[target].append(ref)
 
         self.defects = self._defects()
+        self.catalog, self.full_report = self._catalog(db), self._full_report()
+
+    def _catalog(self, db: Path) -> dict[str, dict]:
+        """DRE's list of consolidated acts (titles, numbers, addresses; text only for the ingested ones), by key."""
+        conn = sqlite3.connect(db)
+        conn.row_factory = sqlite3.Row
+        try:
+            return {r["key"]: dict(r) for r in conn.execute("SELECT * FROM catalog") if not r["error"]}
+        except sqlite3.OperationalError:
+            return {}
+        finally:
+            conn.close()
+
+    def _full_report(self) -> dict:
+        """The pipeline's run over every consolidated act, if it was committed (reports/<as-of>-all)."""
+        path = ROOT / "reports" / f"{self.as_of}-all" / "report.json.gz"
+        return json.loads(gzip.decompress(path.read_bytes())) if path.exists() else {}
 
     def article_of(self, provision_id: str | None) -> str | None:
         p = self.provisions.get(provision_id or "")
@@ -395,13 +418,15 @@ def ai_verdict(defect: dict) -> str | None:
 SITE = {"ask": False}
 
 
-def frame(title: str, body: str, base: str, here: str = "", scripts: tuple[str, ...] = ("app.js",), meta: str = "", search: bool = True) -> str:
-    nav = [("verificar.html", 'Verificar<span class="long"> documento</span>'), ("rever.html", "Rever")]
+def frame(title: str, body: str, base: str, here: str = "", scripts: tuple[str, ...] = ("app.js",), meta: str = "", search: bool = True, kind: str = "page") -> str:
+    nav = [(href, label) for _, (href, label) in features.NAV]
+    nav += [("verificar.html", 'Verificar<span class="long"> documento</span>'), ("rever.html", "Rever")]
     if SITE["ask"]:
         nav.append(("perguntar.html", "Perguntar"))
     current = ' aria-current="page"'
     links = "".join(f'<a href="{base}{href}"{current if href == here else ""}>{label}</a>' for href, label in nav)
-    tags = "".join(f'<script src="{base}assets/{s}" defer></script>' for s in scripts)
+    names = list(dict.fromkeys([*scripts, *features.scripts_for(kind)]))
+    tags = "".join(f'<script src="{base}assets/{s}" defer></script>' for s in names)
     finder = f"""<form class="find" role="search" action="{base}index.html">
     <label class="sr" for="find">Procurar um artigo</label>
     <input id="find" name="q" type="search" autocomplete="off" placeholder="Procurar: art. 1937 CC" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="find-hits">
@@ -704,15 +729,19 @@ def article_page(c: Corpus, article: dict, prev: dict | None, nxt: dict | None) 
   <h1>{e(label)}</h1>
   {f'<p class="epi">{e(epigrafe)}</p>' if epigrafe else ""}
   <dl class="props">{rows}</dl>
+  {features.render(features.ARTICLE["head"], c, article, base)}
   {notes}
   <div class="law{' gone' if article['status'] == 'revoked' else ''}">
 {render_text(c, article, base)}
   </div>
+  {features.render(features.ARTICLE["after_text"], c, article, base)}
   {"".join(sections)}
+  {features.render(features.ARTICLE["sections"], c, article, base)}
+  {features.render(features.ARTICLE["end"], c, article, base)}
   {pager}
 </article>"""
     desc = f'<meta name="description" content="{e(title)}{": " + e(epigrafe) if epigrafe else ""}">\n'
-    return frame(title, body, base, meta=desc)
+    return frame(title, body, base, meta=desc, kind="article")
 
 
 # ---- table of contents per code ------------------------------------------------------------
@@ -756,10 +785,11 @@ def toc_page(c: Corpus, inst: dict) -> str:
     body = f"""<div class="read">
   <h1>{e(code_name(inst))}</h1>
   <p class="epi">{count(len(articles))} artigos, {count(in_force)} em vigor · texto consolidado de {e(day(inst['last_consolidated']))} {f' · <a href="{e(web(inst["source_url"]))}">no DRE</a>' if web(inst["source_url"]) else ""}</p>
+  {features.render(features.TOC, c, inst)}
   <ol class="toc root">{tree}</ol>
   {approving}
 </div>"""
-    return frame(code_name(inst), body, base)
+    return frame(code_name(inst), body, base, kind="toc")
 
 
 # ---- home ----------------------------------------------------------------------------------
@@ -790,11 +820,13 @@ def home_page(c: Corpus) -> str:
     <li><a href="verificar.html"><b>Verificar documento</b><span>As citações de um contrato ou parecer ainda estão certas?</span></a></li>
     <li><a href="rever.html"><b>Rever remissões</b><span>{len(defects)} remissões para normas inexistentes ou revogadas · {read} lidas por juristas</span></a></li>
     {'<li><a href="perguntar.html"><b>Perguntar</b><span>Em português, com citações verificadas</span></a></li>' if SITE["ask"] else ""}
+    {"".join(f'<li><a href="{href}"><b>{title}</b><span>{line}</span></a></li>' for _, (href, title, line) in features.TOOLS)}
   </ul>
   <h2>Códigos</h2>
   <ul class="codes">{"".join(rows)}</ul>
+  {features.render(features.HOME, c)}
 </div>"""
-    return frame("portugalean — a lei portuguesa, ligada", body, "", scripts=("app.js",), search=False)
+    return frame("portugalean — a lei portuguesa, ligada", body, "", scripts=("app.js",), search=False, kind="home")
 
 
 # ---- document check, review, questions -----------------------------------------------------
@@ -820,7 +852,7 @@ def check_page(c: Corpus) -> str:
   <div id="summary" class="chips"></div>
   <div id="result"></div>
 </div>"""
-    return frame("Verificar documento", body, "", here="verificar.html", scripts=("app.js", "check.js"))
+    return frame("Verificar documento", body, "", here="verificar.html", scripts=("app.js", "check.js"), kind="check")
 
 
 def review_page(c: Corpus) -> str:
@@ -862,7 +894,7 @@ def review_page(c: Corpus) -> str:
   {"".join(cards)}
 </div>"""
     meta = f'<meta name="issue-url" content="{e(ISSUE_URL)}">\n<meta name="issue-verdicts" content="{e(json.dumps(verdicts, ensure_ascii=False))}">\n'
-    return frame("Rever remissões", body, "", here="rever.html", scripts=("app.js", "review.js"), meta=meta)
+    return frame("Rever remissões", body, "", here="rever.html", scripts=("app.js", "review.js"), meta=meta, kind="review")
 
 
 def ask_page(c: Corpus, service: str | None, ask: bool) -> str:
@@ -904,7 +936,7 @@ def ask_page(c: Corpus, service: str | None, ask: bool) -> str:
   {box}
   {setup}
 </div>"""
-    return frame("Perguntar", body, "", here="perguntar.html", scripts=scripts)
+    return frame("Perguntar", body, "", here="perguntar.html", scripts=scripts, kind="ask")
 
 
 # ---- data for the browser and for the question service -------------------------------------
@@ -957,6 +989,7 @@ def write_data(c: Corpus, out: Path) -> None:
 # ---- main ----------------------------------------------------------------------------------
 
 def build(db: Path, as_of: str, out: Path, service: str | None = None, ask: bool = False) -> Corpus:
+    features.load()
     c = Corpus(db, as_of)
     SITE["ask"] = bool(service and ask)
     if out.exists():
@@ -968,7 +1001,12 @@ def build(db: Path, as_of: str, out: Path, service: str | None = None, ask: bool
     (out / "assets").mkdir(parents=True)
     (out / MARKER).write_text("made by portal/build.py; replaced on every build\n")
     for asset in (HERE / "assets").iterdir():
-        shutil.copy(asset, out / "assets" / asset.name)
+        if asset.is_file():
+            shutil.copy(asset, out / "assets" / asset.name)
+    # Each feature's stylesheet joins the one the pages load.
+    with (out / "assets" / "style.css").open("a", encoding="utf-8") as css:
+        for sheet in sorted((HERE / "assets" / "css").glob("*.css")):
+            css.write(f"\n/* ---- {sheet.name} */\n" + sheet.read_text(encoding="utf-8"))
     for slug in c.slugs:
         inst = c.by_slug[slug]
         folder = out / slug
@@ -984,6 +1022,8 @@ def build(db: Path, as_of: str, out: Path, service: str | None = None, ask: bool
     (out / "rever.html").write_text(review_page(c), encoding="utf-8")
     (out / "perguntar.html").write_text(ask_page(c, service, ask), encoding="utf-8")
     write_data(c, out)
+    for _, write in features.PAGES:
+        write(c, out)
     return c
 
 
