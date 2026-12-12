@@ -25,9 +25,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # The pages are generated from the committed reports and readings; nothing else is read.
+      # The pages are generated from the committed reports, readings and snapshot; nothing is fetched.
       - name: Build the pages
         run: python scripts/make_site.py --out _site
+      # The portal needs the cross-references: the committed snapshot is imported and its
+      # citations resolved (a few seconds, no network), then a page is written per article.
+      - name: Build the portal
+        run: make import references portal PY=python PORTAL_OUT=_site/lei
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

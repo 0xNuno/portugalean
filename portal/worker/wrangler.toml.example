@@ -1,0 +1,41 @@
+# Copy to wrangler.toml, then: npx wrangler deploy
+# Secrets (never in this file):
+#   npx wrangler secret put LLM_API_KEY
+#   npx wrangler secret put IP_SALT        # any long random string; visitors are counted by a keyed hash of IP + day
+name = "portugalean"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Where the portal is published; the service reads its data from there.
+SITE_URL = "https://microchipgnu.github.io/portugalean/lei"
+DATA_URL = "https://microchipgnu.github.io/portugalean/lei/data"
+ALLOWED_ORIGIN = "https://microchipgnu.github.io"
+
+# Any OpenAI-compatible chat API with tool calls. Two examples; pick one.
+LLM_BASE_URL = "https://api.deepseek.com"
+LLM_MODEL = "deepseek-flash"
+# LLM_BASE_URL = "https://api.mistral.ai/v1"   # EU-hosted
+# LLM_MODEL = "mistral-small-latest"
+
+# Prices per million tokens, to keep the daily budget honest. Check the provider's page.
+# Each question reserves its maximum cost before it starts (MAX_COST_PER_QUESTION_USD,
+# by default worked out from these prices) and is charged what it really cost afterwards.
+PRICE_IN_PER_M = "0.3"
+PRICE_OUT_PER_M = "1.2"
+DAILY_BUDGET_USD = "5"
+FREE_DAILY = "5"
+
+# The day's quotas and spending, counted atomically.
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "Ledger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ledger"]
+
+# Access codes for more questions a day (see new-token.mjs): npx wrangler kv namespace create TOKENS
+[[kv_namespaces]]
+binding = "TOKENS"
+id = "<namespace id>"

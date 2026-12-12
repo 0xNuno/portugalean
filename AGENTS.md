@@ -51,6 +51,7 @@ result and the review file, so it runs after them.
 | what changed between two days | `ptlaw/analysis/diff.py` (`python3 -m ptlaw diff OLD.sqlite NEW.sqlite`) |
 | readings from outside | `datasets/reviews/contributed/<as-of>/`, format in `schemas/contributed_review.schema.json` |
 | the site | `scripts/make_site.py` → `build/site`; deployed by `.github/workflows/pages.yml` |
+| the portal (a page per article, document check, review form, MCP) | `portal/build.py` → `build/site/lei`; `portal/README.md` |
 
 ## Reviewing candidates
 

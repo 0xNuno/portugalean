@@ -141,6 +141,7 @@ review against the acts as published confirmed it.
 | [docs/architecture.md](docs/architecture.md) | data model, identifiers, pipeline, monitoring design |
 | [docs/methodology.md](docs/methodology.md) | grammar, resolution rules, classification, cross-check, what Lean proves |
 | [docs/limitations.md](docs/limitations.md) | what the results do not show |
+| [docs/portal-proposal.md](docs/portal-proposal.md) | proposal for the reading portal: use cases, architecture, costs, open questions |
 | [PROGRESS.md](PROGRESS.md) | state of the work and what is next |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | how to review a candidate, as a person or as an AI agent |
 | [AGENTS.md](AGENTS.md) | notes for people and coding agents changing the code |

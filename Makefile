@@ -2,7 +2,7 @@
 PY    ?= python3
 AS_OF ?= 2026-12-10
 
-.PHONY: help all offline fetch catalog normalize import references lean check analyze report export crosscheck reviews fixtures site full test clean
+.PHONY: help all offline fetch catalog normalize import references lean check analyze report export crosscheck reviews fixtures site portal full test clean
 
 help:
 	@echo "make all         fetch from DRE, then run the whole pipeline (network: DRE, about 1 request/second)"
@@ -12,6 +12,7 @@ help:
 	@echo "make reviews     cross-check defect candidates against the acts as published (network), record verdicts, re-classify"
 	@echo "make full        the same pipeline on every diploma in the raw cache (after 'ptlaw fetch --all'), in a copy under build/full"
 	@echo "make site        the web pages, from the committed reports: build/site"
+	@echo "make portal      a page per article with its citations linked, after 'make import references': build/site/lei"
 	@echo "single steps:    fetch catalog normalize import references lean check analyze report export crosscheck fixtures"
 	@echo "AS_OF=YYYY-MM-DD selects the snapshot date (default $(AS_OF))"
 
@@ -52,6 +53,11 @@ fixtures:
 # The web pages, from the committed reports and readings: build/site.
 site:
 	$(PY) scripts/make_site.py --as-of $(AS_OF)
+# The portal reads the database, so it needs `make import references` first (a few seconds).
+# PORTAL_ARGS takes --service-url URL [--ask] once portal/worker is deployed.
+PORTAL_OUT ?= build/site/lei
+portal:
+	$(PY) portal/build.py --as-of $(AS_OF) --out $(PORTAL_OUT) $(PORTAL_ARGS)
 # Every consolidated diploma in the raw cache (after `python3 -m ptlaw fetch --all`), not only
 # the nine codes. It runs in a copy of the repository, so that the committed data of the nine
 # codes stays as it is; only the report comes back, as reports/<as-of>-all/report.json.gz.
