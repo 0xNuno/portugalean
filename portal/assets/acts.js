@@ -74,7 +74,7 @@
     if (r.f & IN_PORTAL) marks.push('<span class="chip ok">no portal</span>');
     else if (r.n) marks.push(`<span class="chip plain">citado nos códigos (${r.n})</span>`);
     if (r.f & REPEALED_CITED) marks.push('<span class="chip bad">revogado, ainda citado</span>');
-    else if (r.f & NONE_IN_FORCE) marks.push('<span class="chip bad">sem artigos em vigor no DRE</span>');
+    else if (r.f & NONE_IN_FORCE) marks.push('<span class="chip warn">nenhum artigo lido como em vigor · confirme</span>');
     if (r.f & PENDING) marks.push('<span class="chip warn">revogação publicada</span>');
     const date = day(r.date);
     return `<li><div class="act-h"><a class="act-name" href="${esc(href(r))}">${esc(r.title)}</a></div>`

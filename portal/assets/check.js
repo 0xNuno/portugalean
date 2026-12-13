@@ -371,7 +371,7 @@
     let note;
     if (row) {
       if (row.f & REPEALED_CITED) note = 'revogado e ainda citado';
-      else if (row.f & NONE_IN_FORCE) note = 'sem nenhum artigo em vigor no DRE';
+      else if (row.f & NONE_IN_FORCE) note = 'nenhum artigo lido como em vigor no DRE: confirme';
       else if (row.f & PENDING) note = 'revogação já publicada';
       else note = 'consolidado no DRE';
     } else if (o.tipo && cat) note = 'não consolidado no DRE: confirme se está em vigor';

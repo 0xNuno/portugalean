@@ -325,8 +325,10 @@ def state_html(ix: Index, row: dict, base: str, long: bool = False) -> str:
         chips.append(chip("revogado, ainda citado", "bad"))
         lines.append(f"Nenhum artigo em vigor no texto consolidado do DRE; no conjunto dos diplomas consolidados, {core.count(rep['references'])} remissões de {core.count(rep['citing_instruments'])} diplomas ainda o citam.")
     elif st["articles"] and st["in_force"] == 0:
-        chips.append(chip("sem artigos em vigor no DRE", "bad"))
-        lines.append(f"O texto consolidado do DRE tem {core.count(st['articles'])} artigos e nenhum em vigor.")
+        # Not "revoked": the pipeline reads no article as in force, which for some acts (e.g.
+        # Portaria n.º 9/2013) is how their status was recorded, not a repeal. Ask to confirm.
+        chips.append(chip("nenhum artigo lido como em vigor · confirme no DRE", "warn"))
+        lines.append(f"Dos {core.count(st['articles'])} artigos do texto consolidado do DRE, o programa não leu nenhum como em vigor. Pode ser um erro de leitura do estado: confirme no DRE antes de concluir que foi revogado.")
     elif st["articles"]:
         chips.append(chip("consolidado no DRE", "plain"))
         lines.append(f"{core.count(st['in_force'])} de {core.count(st['articles'])} artigos em vigor no texto consolidado do DRE.")
@@ -595,7 +597,7 @@ def row_html(ix: Index, row: dict, base: str) -> str:
     if st["repealed"]:
         marks.append(chip("revogado, ainda citado", "bad"))
     elif st["articles"] and st["in_force"] == 0:
-        marks.append(chip("sem artigos em vigor no DRE", "bad"))
+        marks.append(chip("nenhum artigo lido como em vigor · confirme", "warn"))
     if st["pending"]:
         marks.append(chip("revogação publicada", "warn"))
     date = core.day(row.get("data_publicacao"))

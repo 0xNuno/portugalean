@@ -292,7 +292,7 @@ class Site(unittest.TestCase):
         """)
         self.assertEqual(out["all"], [
             "other:9:Lei n.º 6/2006:consolidado no DRE",
-            "other:2:Decreto-Lei n.º 160/2006:sem nenhum artigo em vigor no DRE",
+            "other:2:Decreto-Lei n.º 160/2006:nenhum artigo lido como em vigor no DRE: confirme",
             "cc:1083",
             "other:64:Decreto-Lei n.º 321-B/90:não consolidado no DRE: confirme se está em vigor",
             "hist:cc:1022",
