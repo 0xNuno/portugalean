@@ -149,6 +149,29 @@ port 8765.
 - **Ver também** on article pages: up to six articles sharing citations with this one
   (co-citation and bibliographic coupling, weighted by Adamic–Adar), none linked to it directly.
 
+### Matérias and contributions (`features/materias.py`, `features/contribute.py`)
+
+`lei/materias/<slug>.html` gathers the law of one subject: the articles of the code sections
+it names (grouped, linked), the acts around them with their state in DRE's catalog and the
+whole-corpus report, State Budget laws that touched them, a graph of their citations
+(`data/materias/<slug>.graph.json`, drawn by `graph.js` when present, always also as a list),
+what changed in the last 12 months, and what the page does not cover. Each page reads
+`datasets/subjects/<slug>.json` (`schemas/subject.schema.json`). Those files are seeded by rules
+anyone can rerun, and every entry names its rule or the lawyer who confirmed it; acts found
+only by words in their titles are kept apart as "possivelmente relacionados".
+
+```
+python3 portal/subjects_seed.py            # reseed; keeps lawyers' confirmations and withdrawals
+python3 portal/subjects_seed.py --check    # fail if the committed files differ from a fresh seed
+python3 portal/subjects_seed.py apply issue.md --by "Nome" --date 2026-12-12 [--act KEY --role "regime geral"]
+```
+
+Article pages end with "Melhorar esta página" (wrong citation, missing citation, related act)
+and subject pages with confirm / withdraw / suggest links. Each opens a prefilled issue form
+(`.github/ISSUE_TEMPLATE/remissao.yml`, `materia.yml`) whose `data` field carries a block
+matching `schemas/contribution.schema.json`; `apply` merges a subject block into its file.
+The site sends nothing itself.
+
 ## Tests
 
 ```

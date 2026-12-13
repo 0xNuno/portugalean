@@ -1,0 +1,226 @@
+{
+ "slug": "processo-executivo",
+ "title": "Processo executivo",
+ "scope": "A ação executiva: títulos executivos, execução para pagamento de quantia certa, para entrega de coisa certa e para prestação de facto, penhora, oposição, venda e extinção da execução.",
+ "as_of": "2026-12-10",
+ "seed": {
+  "generator": "portal/subjects_seed.py",
+  "spec": {
+   "sections": [
+    {
+     "code": "cpc",
+     "epigrafe": "Do processo de execução"
+    }
+   ],
+   "epigrafes": [],
+   "keywords": [
+    "processo executivo",
+    "ação executiva",
+    "agente de execução",
+    "execuções",
+    "penhora",
+    "título executivo",
+    "injunção"
+   ]
+  }
+ },
+ "code_sections": [
+  {
+   "id": "sec:cpc:frag-37882175",
+   "code": "cpc",
+   "section": "pt/lei/41/2013#frag-37882175",
+   "label": "Livro IV",
+   "epigrafe": "Do processo de execução",
+   "provenance": {
+    "source": "seed",
+    "rule": "section",
+    "detail": "artigos de «Livro IV · Do processo de execução» do Código de Processo Civil, na estrutura do texto consolidado do DRE"
+   }
+  }
+ ],
+ "code_articles": [],
+ "acts": [
+  {
+   "id": "act:lei/2017-114425596",
+   "key": "2017-114425596",
+   "tipo": "lei",
+   "name": "Lei n.º 114/2017",
+   "role": "norma do OE",
+   "provenance": {
+    "source": "seed",
+    "rule": "budget",
+    "detail": "lei do Orçamento do Estado que alterou 1 artigo desta matéria"
+   },
+   "evidence": {
+    "articles": [
+     "pt/lei/41/2013#b1/art-738"
+    ],
+    "dates": [
+     "2017-12-29"
+    ]
+   }
+  },
+  {
+   "id": "act:lei/2022-185325094",
+   "key": "2022-185325094",
+   "tipo": "lei",
+   "name": "Lei n.º 12/2022",
+   "role": "norma do OE",
+   "provenance": {
+    "source": "seed",
+    "rule": "budget",
+    "detail": "lei do Orçamento do Estado que alterou 1 artigo desta matéria"
+   },
+   "evidence": {
+    "articles": [
+     "pt/lei/41/2013#b1/art-738"
+    ],
+    "dates": [
+     "2022-06-27"
+    ]
+   }
+  },
+  {
+   "id": "act:decreto-lei/2026-1203295975",
+   "key": "2026-1203295975",
+   "tipo": "decreto-lei",
+   "name": "Decreto-Lei n.º 222/2026",
+   "role": "alteração",
+   "provenance": {
+    "source": "seed",
+    "rule": "amended",
+    "detail": "alterou 8 artigos desta matéria (notas de alteração do DRE)"
+   },
+   "evidence": {
+    "articles": [
+     "pt/lei/41/2013#b1/art-812",
+     "pt/lei/41/2013#b1/art-816",
+     "pt/lei/41/2013#b1/art-817",
+     "pt/lei/41/2013#b1/art-832",
+     "pt/lei/41/2013#b1/art-833",
+     "pt/lei/41/2013#b1/art-834",
+     "pt/lei/41/2013#b1/art-837",
+     "pt/lei/41/2013#b1/art-837-A"
+    ],
+    "dates": [
+     "2026-12-09"
+    ]
+   }
+  }
+ ],
+ "related_by_title": [
+  {
+   "id": "act:portaria/2021-175999558",
+   "key": "2021-175999558",
+   "tipo": "portaria",
+   "name": "Portaria n.º 257/2021",
+   "matched": [
+    "injunção"
+   ],
+   "provenance": {
+    "source": "seed",
+    "rule": "title",
+    "detail": "o título ou o sumário no catálogo do DRE contém «injunção»"
+   }
+  },
+  {
+   "id": "act:decreto-lei/2021-222520466",
+   "key": "2021-222520466",
+   "tipo": "decreto-lei",
+   "name": "Decreto-Lei n.º 34/2021",
+   "matched": [
+    "injunção"
+   ],
+   "provenance": {
+    "source": "seed",
+    "rule": "title",
+    "detail": "o título ou o sumário no catálogo do DRE contém «injunção»"
+   }
+  },
+  {
+   "id": "act:portaria/2019-160301985",
+   "key": "2019-160301985",
+   "tipo": "portaria",
+   "name": "Portaria n.º 358/2019",
+   "matched": [
+    "penhora"
+   ],
+   "provenance": {
+    "source": "seed",
+    "rule": "title",
+    "detail": "o título ou o sumário no catálogo do DRE contém «penhora»"
+   }
+  },
+  {
+   "id": "act:portaria/2009-107463606",
+   "key": "2009-107463606",
+   "tipo": "portaria",
+   "name": "Portaria n.º 313/2009",
+   "matched": [
+    "execuções"
+   ],
+   "provenance": {
+    "source": "seed",
+    "rule": "title",
+    "detail": "o título ou o sumário no catálogo do DRE contém «execuções»"
+   }
+  },
+  {
+   "id": "act:portaria/2008-70762425",
+   "key": "2008-70762425",
+   "tipo": "portaria",
+   "name": "Portaria n.º 99/2008",
+   "matched": [
+    "penhora"
+   ],
+   "provenance": {
+    "source": "seed",
+    "rule": "title",
+    "detail": "o título ou o sumário no catálogo do DRE contém «penhora»"
+   }
+  },
+  {
+   "id": "act:portaria/2005-128509364",
+   "key": "2005-128509364",
+   "tipo": "portaria",
+   "name": "Portaria n.º 808/2005",
+   "matched": [
+    "injunção"
+   ],
+   "provenance": {
+    "source": "seed",
+    "rule": "title",
+    "detail": "o título ou o sumário no catálogo do DRE contém «injunção»"
+   }
+  },
+  {
+   "id": "act:decreto-lei/2003-107463625",
+   "key": "2003-107463625",
+   "tipo": "decreto-lei",
+   "name": "Decreto-Lei n.º 201/2003",
+   "matched": [
+    "execuções"
+   ],
+   "provenance": {
+    "source": "seed",
+    "rule": "title",
+    "detail": "o título ou o sumário no catálogo do DRE contém «execuções»"
+   }
+  },
+  {
+   "id": "act:decreto-lei/2001-70073607",
+   "key": "2001-70073607",
+   "tipo": "decreto-lei",
+   "name": "Decreto-Lei n.º 42/2001",
+   "matched": [
+    "processo executivo"
+   ],
+   "provenance": {
+    "source": "seed",
+    "rule": "title",
+    "detail": "o título ou o sumário no catálogo do DRE contém «processo executivo»"
+   }
+  }
+ ],
+ "withdrawn": []
+}
