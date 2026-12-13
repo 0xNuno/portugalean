@@ -92,6 +92,27 @@ Locally, without a key: `MOCK_MODEL=1 node portal/worker/dev.mjs` serves the ser
 8787 with a scripted model and an in-memory ledger, reading the data from a portal served on
 port 8765.
 
+## Features
+
+### Site (`features/site.py`)
+
+- **Home**: the codes as a table (articles, references, candidates without a lawyer's reading,
+  linking to the review queue for that code) and the tools in four groups, Ler · Verificar ·
+  Acompanhar · Contribuir. A feature picks its group with `features.tool(..., group="Ler")`.
+- **Verificado · como?** on every article: one line on what Lean checked for that article's
+  data, with the theorem names on hover. Shown only when the Lean file of the code carries the
+  content hash of the data on the page and the committed report says that manifest passed
+  its build and audit; otherwise the line says the check does not apply.
+- **`metodo.html`**: the data, the program, the statuses (with their counts), what Lean proves
+  and does not, the limits, how to contribute. Every number is computed.
+- **`api.html`**: the four stable JSON files with examples read back from the files the build
+  wrote, the MCP tools as `mcp_server.py` declares them, and how to run the local server.
+- **`rever.html`** is a queue: one candidate at a time, those no lawyer has read first;
+  Saltar, the next three, who has read each one, progress. Skipped and sent items are kept in
+  the visitor's browser only.
+- **Document check export**: copy the report as text, download CSV (semicolons, formula
+  guard), print view with the dates it was checked against.
+
 ## Tests
 
 ```

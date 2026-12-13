@@ -10,7 +10,7 @@ decorators in this file:
     @home(order)             fn(c) -> str                     html section on the home page
     @toc(order)              fn(c, inst) -> str               html added to a code's contents page
     nav(href, label, order)                                    a link in the top bar
-    tool(href, title, line, order)                             an entry in the home page's tool list
+    tool(href, title, line, order, group=None)                 an entry in the home page's tool list
     script(name, kinds)                                        an asset script on pages of these kinds
 
 Article slots, in page order: "head" (under the properties), "after_text", "sections" (with
@@ -18,6 +18,12 @@ Article slots, in page order: "head" (under the properties), "after_text", "sect
 Page kinds: "article", "toc", "home", "check", "review", "ask", and any kind a feature
 passes to frame(); "all" matches every page.
 Lower `order` comes first. Stylesheets in portal/assets/css/*.css are appended to style.css.
+
+The home page lists the tools in four groups, in this order: "Ler" (reading and finding the
+law), "Verificar" (checking citations and data), "Acompanhar" (following changes) and
+"Contribuir" (sending readings and corrections). Pass `group=` to choose one; without it
+home_page (portal/build.py) places a tool by its address if it knows it, else by `order`: below 40
+Ler, 40-59 Verificar, 60-79 Acompanhar, 80 and above Contribuir.
 """
 
 from __future__ import annotations
@@ -41,6 +47,7 @@ HOME: list = []
 TOC: list = []
 NAV: list = []
 TOOLS: list = []
+GROUPS: dict[str, str] = {}  # tool href -> home group, when the tool chose one
 SCRIPTS: list = []
 _loaded = False
 
@@ -73,8 +80,12 @@ def nav(href: str, label: str, order: int = 50) -> None:
     _add(NAV, order, (href, label))
 
 
-def tool(href: str, title: str, line: str, order: int = 50) -> None:
+def tool(href: str, title: str, line: str, order: int = 50, group: str | None = None) -> None:
+    # The entry stays a (href, title, line) triple, so code that unpacks three still works;
+    # the group, when given, is kept apart.
     _add(TOOLS, order, (href, title, line))
+    if group:
+        GROUPS[href] = group
 
 
 def script(name: str, kinds: tuple[str, ...] = ("all",)) -> None:
