@@ -26,7 +26,7 @@ import build as core
 import features as F
 
 F.nav("ligacoes.html", "Ligações", order=20)
-F.tool("ligacoes.html", "Ligações", "O mapa das remissões entre os artigos dos códigos", 20)
+F.tool("ligacoes.html", "Ligações", "O mapa das remissões entre os artigos dos códigos", 20, group="Ler")
 # The component is small and cached; other features (matérias) mount it on their own pages.
 F.script("graph.js", ("all",))
 F.script("ligacoes.js", ("graph",))

@@ -51,8 +51,8 @@ ACRONYM = re.compile(r"^[A-Z][A-Za-z]{1,7}$")
 REPEALED_CITED, NONE_IN_FORCE, PENDING, IN_PORTAL, FULL_TITLE = 1, 2, 4, 8, 16
 
 F.nav("diplomas.html", "Diplomas", order=30)
-F.tool("diplomas.html", "Diplomas", "Os atos que o DRE consolida: procurar por número ou palavras, ver quais os códigos citam", 30)
-F.tool("revogados.html", "Revogados ainda citados", "Diplomas sem nenhum artigo em vigor que outros ainda citam: onde a cadeia de remissões se parte", 31)
+F.tool("diplomas.html", "Diplomas", "Os atos que o DRE consolida: procurar por número ou palavras, ver quais os códigos citam", 30, group="Ler")
+F.tool("revogados.html", "Revogados ainda citados", "Diplomas sem nenhum artigo em vigor que outros ainda citam: onde a cadeia de remissões se parte", 31, group="Verificar")
 F.script("acts.js", ("diplomas",))
 
 

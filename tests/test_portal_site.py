@@ -74,8 +74,8 @@ class Site(unittest.TestCase):
     def test_home_groups_tools_and_keeps_three_part_entries(self):
         saved = list(features.TOOLS), dict(features.GROUPS)
         try:
-            features.tool("pasta.html", "Pasta", "Guardado", 70)          # known address: Ler
-            features.tool("x.html", "Coisa", "Sem grupo", 65)             # by order: Acompanhar
+            features.tool("w.html", "Pasta", "Guardado", 70, group="Ler")  # chosen group wins over order
+            features.tool("x.html", "Coisa", "Sem grupo", 65)              # by order: Acompanhar
             features.tool("y.html", "Outra", "Com grupo", 5, group="Contribuir")
             self.assertTrue(all(len(entry) == 3 for _, entry in features.TOOLS))
             page = portal.home_page(self.c)
@@ -84,11 +84,15 @@ class Site(unittest.TestCase):
             features.GROUPS.clear()
             features.GROUPS.update(saved[1])
         groups = dict(re.findall(r'<h2 id="g-\d">(\w+)</h2><ul>(.*?)</ul>', page))
-        self.assertIn('href="pasta.html"', groups["Ler"])
+        self.assertIn('href="w.html"', groups["Ler"])
         self.assertIn('href="x.html"', groups["Acompanhar"])
         self.assertIn('href="y.html"', groups["Contribuir"])
         self.assertIn('href="verificar.html"', groups["Verificar"])
         self.assertEqual(list(groups), ["Ler", "Verificar", "Acompanhar", "Contribuir"])
+        # The method and API pages are linked by this module's own home section.
+        self.assertIn('href="metodo.html"', page)
+        self.assertIn('href="api.html"', page)
+        self.assertNotIn("group_of", (PORTAL / "build.py").read_text(encoding="utf-8"))
 
     # ---- the Lean line ------------------------------------------------------------------
 
@@ -96,21 +100,50 @@ class Site(unittest.TestCase):
         # Código do Trabalho, art. 463.º, n.º 3: "alínea e) do número anterior", which does not exist.
         page = self.read("ct/463.html")
         line = lean_line(page)
-        self.assertTrue(line.startswith("Verificado · como?"), line)
-        self.assertIn("que não existe", line)
+        self.assertTrue(line.startswith("Dados conferidos pelo Lean"), line)
+        self.assertIn("não existe", line)
+        self.assertIn("Não confere se cada remissão foi bem lida", line)
         uid = next(r["uid"] for r in self.c.refs if r["source_article_id"].endswith("art-463") and r["status"] == "target_missing")
         self.assertIn(f"absent_{uid}", page)
         self.assertIn('href="../metodo.html#lean"', page)
 
-    def test_lean_line_for_a_repealed_target(self):
-        # Código Civil, art. 1937.º d) cites n.º 3 of artigo 2192.º, repealed.
-        self.assertIn("revogada", lean_line(self.read("cc/1937.html")))
+    def test_lean_line_claims_no_approval(self):
+        # It says what the data hold, never that a citation is right or a norm in force:
+        # the kernel checks consistency, not the reading (CPP 187.º, n.º 2, e) links CPP
+        # articles where the sentence means the Código Penal's).
+        line = lean_line(self.read("cc/1937.html"))
+        self.assertIn("com o estado que a página indica", line)
+        self.assertIn("repealed_", self.read("cc/1937.html"))
+        for page in self.out.glob("*/*.html"):
+            line = lean_line(page.read_text(encoding="utf-8"))
+            for word in ("Verificado", "em vigor", "está certa"):
+                self.assertNotIn(word, line, page)
 
     def test_lean_line_counts_only_what_the_lean_files_contain(self):
+        manifest = json.loads((paths.LEAN_DIR.parent / "manifest.json").read_text(encoding="utf-8"))
+        listed = set()
+        for entry in manifest["instruments"].values():
+            text = (paths.ROOT / entry["file"]).read_text(encoding="utf-8")
+            listed |= set(re.findall(r"⟨0x([0-9a-f]+),", text))
+        for slug in self.c.slugs:
+            for article in self.c.articles[self.c.by_slug[slug]["id"]]:
+                checked = site.checked_refs(self.c, article)
+                self.assertTrue({r["uid"] for r in checked} <= listed)
+                if len(checked) > 1:
+                    self.assertIn(f"as {len(checked)} remissões", lean_line(site.badge(self.c, article, "../")))
+        # A Lean file that lacks a reference the data has: no claim for that code.
+        entry = manifest["instruments"]["cc"]
+        lean_file = paths.ROOT / entry["file"]
+        text = lean_file.read_text(encoding="utf-8")
         article = next(a for a in self.c.articles[self.c.by_slug["cc"]["id"]] if portal.article_key(self.c.by_slug["cc"], a["id"]) == "1937")
-        checked = site.checked_refs(self.c, article)
-        self.assertTrue(checked)
-        self.assertTrue(all(r["status"] in portal.LINKED for r in checked))
+        uid = site.checked_refs(self.c, article)[0]["uid"]
+        try:
+            lean_file.write_text(text.replace(f"⟨0x{uid},", "⟨0xffffffffff,", 1), encoding="utf-8")
+            site._lean.clear()
+            self.assertIn("Sem verificação Lean", site.badge(self.c, article, "../"))
+        finally:
+            lean_file.write_text(text, encoding="utf-8")
+            site._lean.clear()
 
     def test_no_lean_claim_when_the_lean_data_are_for_other_data(self):
         manifest = paths.LEAN_DIR.parent / "manifest.json"
@@ -202,34 +235,93 @@ class Site(unittest.TestCase):
         for word in ('id="copy"', 'id="csv"', 'id="print"'):
             self.assertIn(word, page)
 
-    @unittest.skipUnless(shutil.which("node"), "node is not installed")
-    def test_report_text_and_csv(self):
+    def node(self, body: str):
         script = f"""
         import {{ readFileSync }} from 'node:fs';
         const el = () => ({{ value: '', dataset: {{}}, addEventListener() {{}}, classList: {{ add() {{}}, remove() {{}} }} }});
         const els = {{}};
-        globalThis.document = {{ querySelector: () => ({{ content: '/lei/' }}), getElementById: (id) => (els[id] ||= el()) }};
+        globalThis.document = {{ querySelector: (q) => ({{ content: q.includes('data-as-of') ? '2026-12-10' : '/lei/' }}), getElementById: (id) => (els[id] ||= el()) }};
         globalThis.window = globalThis;
         globalThis.location = {{ href: 'https://example.org/lei/verificar.html' }};
         (0, eval)(readFileSync({json.dumps(str(PORTAL / 'assets/check.js'))}, 'utf8'));
-        const {{ reportText, csv }} = window.portalCheck;
+        const P = window.portalCheck;
+        """ + body
+        return json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_report_text_and_csv(self):
+        out = self.node("""
         const rows = [
-          {{ quote: 'n.º 3 do artigo 2192.º do Código Civil', slug: 'cc', label: 'Art. 2192.º, n.º 3', epi: 'Acompanhante', status: 'revogado', since: 'Revogado; "antes"', href: '/lei/cc/2192.html#n-3', state: 'gone', times: 2 }},
-          {{ quote: '=HYPERLINK("x")', slug: null, label: 'Art. 5.º', epi: '', status: 'código?', since: '', href: null, state: 'unknown', times: 1 }},
+          { quote: 'n.º 3 do artigo 2192.º do Código Civil', slug: 'cc', label: 'Art. 2192.º, n.º 3', epi: 'Acompanhante', status: 'revogado', since: 'Revogado; "antes"', href: '/lei/cc/2192.html#n-3', state: 'gone', times: 2 },
+          { quote: '=HYPERLINK("x")', slug: null, label: 'Art. 5.º', epi: '', status: 'código?', since: '', href: null, state: 'unknown', times: 1 },
+          { quote: 'artigo 9.º do NRAU', slug: null, label: 'Art. 9.º', state: 'other', act: 'Lei n.º 6/2006', actHref: 'https://dre/lei/x', actDesc: 'NRAU', status: 'fora dos 9 códigos', since: 'Não verificado aqui · consolidado no DRE', times: 1 },
         ];
-        console.log(JSON.stringify({{ text: reportText(rows, '2015-01-01', '2026-12-10', '2026-12-12'), csv: csv(rows, '2015-01-01') }}));
-        """
-        out = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+        console.log(JSON.stringify({ text: P.reportText(rows, '2015-01-01', '2026-12-10', '2026-12-12'), csv: P.csv(rows, '2015-01-01') }));
+        """)
         text, table = out["text"], out["csv"]
         self.assertIn("em vigor a 10 dez 2026", text)
         self.assertIn("Data do documento: 1 jan 2015.", text)
         self.assertIn("1 revogada", text)
+        self.assertIn("1 não verificada (outros diplomas)", text)
+        self.assertIn("Lei n.º 6/2006", text)
         self.assertIn("https://example.org/lei/cc/2192.html#n-3", text)
         self.assertIn("(2 vezes)", text)
-        lines = table.lstrip("﻿").split("\r\n")
+        lines = table.lstrip("\ufeff").split("\r\n")
         self.assertEqual(lines[0].split(";")[0], "No documento")
         self.assertIn('"Revogado; ""antes"""', lines[1])
         self.assertTrue(lines[2].startswith("\"'=HYPERLINK(\"\"x\"\")\""), lines[2])
+        self.assertIn("Lei n.º 6/2006", lines[3])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_other_acts_and_earlier_codes_are_rows_not_dropped(self):
+        # A lease clause: NRAU, two decree-laws (one DRE does not consolidate), an earlier code.
+        clause = ("Nos termos do artigo 9.º do NRAU e do artigo 2.º do Decreto-Lei n.º 160/2006, de 8 de agosto, aplica-se o artigo 1083.º do CCiv. "
+                  "O artigo 64.º do Decreto-Lei n.º 321-B/90 deixou de se aplicar, como o artigo 1022.º do Código Civil de 1867. "
+                  "Vale o n.º 2 do artigo 549.º do NCPC e o artigo 3.º do presente contrato.")
+        out = self.node(f"""
+        const A = P.aliasTable(JSON.parse(readFileSync({json.dumps(str(self.out / 'data/codes.json'))}, 'utf8')));
+        const cat = P.catalogIndex({{ kinds: [['lei', 'Lei'], ['decreto-lei', 'Decreto-Lei']], dre: 'https://dre/', rows: [
+          [0, 'k1', '6/2006', 'Novo Regime do Arrendamento Urbano - NRAU', '20060227', 0, 0],
+          [1, 'k2', '160/2006', 'Aprova os elementos do contrato de arrendamento', '20060808', 0, 2]] }});
+        const all = P.find({json.dumps(clause)}, A, null, true);
+        const codes = P.find({json.dumps(clause)}, A, null);
+        console.log(JSON.stringify({{
+          all: all.map((c) => c.other ? 'other:' + c.key + ':' + P.otherAct(c, cat, 9).act + ':' + P.otherAct(c, cat, 9).actNote : c.historical ? 'hist:' + c.historical + ':' + c.key : c.slug + ':' + c.key),
+          codes: codes.map((c) => c.slug + ':' + c.key),
+        }}));
+        """)
+        self.assertEqual(out["all"], [
+            "other:9:Lei n.º 6/2006:consolidado no DRE",
+            "other:2:Decreto-Lei n.º 160/2006:sem nenhum artigo em vigor no DRE",
+            "cc:1083",
+            "other:64:Decreto-Lei n.º 321-B/90:não consolidado no DRE: confirme se está em vigor",
+            "hist:cc:1022",
+            "cpc:549",
+        ])
+        self.assertEqual(out["codes"], ["cc:1083", "cpc:549"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_scheduled_wording_and_undated_documents(self):
+        out = self.node("""
+        const data = { '549': ['in_force', '2026-12-09', 'Disposições', 'Decreto-Lei n.º 222/2026', { 'n-2': 'in_force' }, '2027-06-10'],
+                       '1083': ['in_force', '2019-02-12', 'Fundamento', 'Lei n.º 13/2019', {}] };
+        const c549 = { slug: 'cpc', key: '549', numero: '2', alinea: null };
+        const c1083 = { slug: 'cc', key: '1083', numero: null, alinea: null };
+        const dated = P.judge(c549, data, '2026-06-01', '2026-12-10');
+        const undated = P.judge(c1083, data, '', '2026-12-10');
+        console.log(JSON.stringify({ dated, undated, chips: P.summarize([{ ...undated }]).map((x) => x[1]) }));
+        """)
+        self.assertEqual(out["dated"]["state"], "scheduled")
+        self.assertIn("Alteração agendada · efeitos a 10 jun 2027", out["dated"]["since"])
+        self.assertNotIn("Alterado", out["dated"]["since"])
+        self.assertEqual(out["undated"]["since"], "Redação de 12 fev 2019")
+        self.assertFalse(any("sem alterações" in chip for chip in out["chips"]), out["chips"])
+
+    def test_units_data_carry_the_effective_date_only_when_later(self):
+        for path in (self.out / "data/units").glob("*.json"):
+            for key, record in json.loads(path.read_text(encoding="utf-8")).items():
+                if len(record) > 5:
+                    self.assertGreater(record[5], AS_OF, (path.name, key))
 
 
 if __name__ == "__main__":

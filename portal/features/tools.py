@@ -22,8 +22,8 @@ import build as core
 import features as F
 
 F.nav("pesquisa.html", "Pesquisar", order=5)
-F.tool("pesquisa.html", "Pesquisar no texto", "Palavras ou «expressão exata» em todos os artigos dos códigos", 5)
-F.tool("pasta.html", "Pasta", "Os artigos que guardou, com as suas notas, prontos a copiar para um parecer", 6)
+F.tool("pesquisa.html", "Pesquisar no texto", "Palavras ou «expressão exata» em todos os artigos dos códigos", 5, group="Ler")
+F.tool("pasta.html", "Pasta", "Os artigos que guardou, com as suas notas, prontos a copiar para um parecer", 6, group="Ler")
 # The folder store first: the citation buttons on article pages add to it.
 F.script("dossier.js", ("article", "dossier"))
 F.script("cite.js", ("article",))

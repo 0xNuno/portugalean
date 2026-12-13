@@ -54,15 +54,29 @@ TOOL_HELP = {
 _lean: dict[int, dict] = {}
 
 
+# In a generated Lean file: `def refs : List Ref := [⟨0x<uid>, key⟩, …]` and
+# `def expected : List (Nat × Option Status) := [(0x<uid>, …), …]`.
+LEAN_REF = re.compile(r"⟨0x([0-9a-f]+),")
+LEAN_EXPECTED = re.compile(r"\(0x([0-9a-f]+),")
+
+
+def _section(text: str, name: str) -> str:
+    """The body of `def <name> … :=` up to the next blank line."""
+    m = re.search(rf"^def {name}\b[^\n]*:=(.*?)(?:\n\s*\n|\Z)", text, re.S | re.M)
+    return m.group(1) if m else ""
+
+
 def lean(c) -> dict:
-    """The Lean manifest, kept only for the codes whose Lean file was generated from the data
-    on these pages. `ok` is set when the committed report says that manifest built and passed
-    the audit."""
+    """What the Lean files say about these data. A code counts only when its Lean file was
+    generated from the data on these pages (the content hash in the file's header); the
+    references counted are those the file actually lists. `ok` is set when the committed
+    report says the manifest built and passed the audit."""
     if id(c) in _lean:
         return _lean[id(c)]
     root = LEAN_ROOT or core.ROOT
     path = root / "verification" / "manifest.json"
-    info = {"ok": False, "codes": {}, "not_encoded": set(), "findings": {}, "toolchain": "", "audited": 0, "report": {}}
+    info = {"ok": False, "codes": {}, "not_encoded": set(), "findings": {}, "toolchain": "", "audited": 0, "report": {},
+            "uids": set(), "exceptions": set()}
     if path.exists():
         raw = path.read_bytes()
         manifest = json.loads(raw)
@@ -79,19 +93,24 @@ def lean(c) -> dict:
             lean_file = root / entry.get("file", "")
             if not inst or inst["id"] != entry.get("id") or not lean_file.is_file():
                 continue
+            text = lean_file.read_text(encoding="utf-8")
             # The generator writes the data's content hash into the file's header.
-            with lean_file.open(encoding="utf-8") as fh:
-                head = fh.read(2000)
-            m = re.search(r"content hash ([0-9a-f]{16})", head)
-            if m and (inst.get("content_hash") or "").startswith(m.group(1)):
-                info["codes"][slug] = entry
+            m = re.search(r"content hash ([0-9a-f]{16})", text[:2000])
+            if not (m and (inst.get("content_hash") or "").startswith(m.group(1))):
+                continue
+            refs = set(LEAN_REF.findall(_section(text, "refs")))
+            if len(refs) != entry.get("references"):
+                continue  # the file does not hold what the manifest says: claim nothing
+            info["codes"][slug] = entry
+            info["uids"] |= refs
+            info["exceptions"] |= set(LEAN_EXPECTED.findall(_section(text, "expected")))
     _lean[id(c)] = info
     return info
 
 
-def checked_refs(c, article: dict) -> list[dict]:
-    """The references of this article that the Lean files contain: a target named in one of
-    the codes whose data matched, and a key to name it by."""
+def expected_refs(c, article: dict) -> list[dict]:
+    """The references of this article that the Lean files should hold: a target named in one
+    of the codes whose data matched, with a key to name it by."""
     info = lean(c)
     ids = {c.by_slug[s]["id"] for s in info["codes"]}
     return [
@@ -100,49 +119,62 @@ def checked_refs(c, article: dict) -> list[dict]:
     ]
 
 
+def checked_refs(c, article: dict) -> list[dict]:
+    """Those of them the Lean files actually list."""
+    uids = lean(c)["uids"]
+    return [r for r in expected_refs(c, article) if r["uid"] in uids]
+
+
 @F.article("head", order=90)
 def badge(c, article: dict, base: str) -> str:
-    """One line under the properties: what Lean checked for this article's data."""
+    """One line under the properties: what Lean checked in this article's data. It says what
+    was checked (each cited provision exists in the data, with the status the page shows), not
+    that the citation was read right: the kernel checks the data's consistency, not a reading."""
     info = lean(c)
     inst = c.instruments[article["instrument_id"]]
     how = f'<a class="how" href="{base}metodo.html#lean">'
+    off = f'<p class="lean off">{how}Sem verificação Lean · porquê?</a> <span>Os ficheiros Lean publicados não correspondem a estes dados.</span></p>'
     if not (info["ok"] and inst["slug"] in info["codes"]):
-        return f'<p class="lean off">{how}Sem verificação Lean · porquê?</a> <span>A verificação publicada não corresponde a estes dados.</span></p>'
+        return off
     if "#frag-" in article["id"]:
         return f'<p class="lean off">{how}Fora da verificação Lean · porquê?</a> <span>O DRE não dá a este artigo um número que se possa ler.</span></p>'
+    expected = expected_refs(c, article)
     refs = checked_refs(c, article)
+    if len(refs) != len(expected):
+        return off
     theorems = ["refs_resolve", "exceptions_eq"] if refs else ["keys_unique", "parents_exist"]
     own = [info["findings"][r["uid"]]["theorem"].rsplit(".", 1)[-1] for r in refs if r["uid"] in info["findings"]]
     code = core.code_name(inst)
     if not refs:
         units = len(c.units.get(article["id"], []))
         what = "este artigo" + (f" e as suas {core.count(units)} divisões" if units > 1 else " e a sua divisão" if units == 1 else "")
-        line = f"O Lean conferiu nos dados que {what} {'existem' if units else 'existe'} {"na" if code.startswith("Constitui") else "no"} {core.e(code)}, com endereço único."
+        line = f"Nos dados, {what} {'existem' if units else 'existe'} {'na' if code.startswith('Constitui') else 'no'} {core.e(code)}, com endereço único."
     else:
-        live = sum(1 for r in refs if r["status"] == "resolved")
-        gone = Counter(r["status"] for r in refs if r["status"] != "resolved")
-        if not gone:
-            line = ("O Lean conferiu nos dados que a remissão deste artigo para os códigos aponta para uma norma que existe e está em vigor." if live == 1
-                    else f"O Lean conferiu nos dados que as {core.count(live)} remissões deste artigo para os códigos apontam para normas que existem e estão em vigor.")
+        n = len(refs)
+        missing = sum(1 for r in refs if r["status"] == "target_missing")
+        there = n - missing
+        if n == 1:
+            line = ("Nos dados, a disposição para que a remissão deste artigo aponta existe, com o estado que a página indica." if not missing
+                    else "Nos dados, a disposição para que a remissão deste artigo aponta não existe.")
+        elif not missing:
+            line = f"Nos dados, as {core.count(n)} remissões deste artigo para os códigos apontam para disposições que existem, com o estado que a página indica."
         else:
-            words = {
-                "resolved": ("uma norma em vigor", "normas em vigor"),
-                "resolved_revoked": ("uma norma revogada", "normas revogadas"),
-                "resolved_suspended": ("uma norma suspensa", "normas suspensas"),
-                "target_missing": ("uma norma que não existe", "normas que não existem"),
-            }
-            if len(refs) == 1:
-                line = f"O Lean conferiu nos dados que a remissão deste artigo para os códigos aponta para {words[refs[0]['status']][0]}."
-            else:
-                tally = Counter(r["status"] for r in refs)
-                parts = [f"{core.count(k)} para {words[s][0] if k == 1 else words[s][1]}" for s in words if (k := tally.get(s))]
-                line = f"O Lean conferiu nos dados as {core.count(len(refs))} remissões deste artigo para os códigos: {', '.join(parts)}."
+            line = (f"Nos dados, {core.count(there)} das {core.count(n)} remissões deste artigo para os códigos {'aponta' if there == 1 else 'apontam'} para "
+                    f"{'uma disposição que existe' if there == 1 else 'disposições que existem'}, com o estado que a página indica; "
+                    f"{core.count(missing)} para {'uma que não existe' if missing == 1 else 'disposições que não existem'}.")
+        line += " Não confere se a remissão foi bem lida." if n == 1 else " Não confere se cada remissão foi bem lida."
     # A citation whose target has no key ("número anterior" in a n.º 1) has no theorem; say so.
     skipped = sum(1 for r in c.outgoing.get(article["id"], []) if r["uid"] in info["not_encoded"])
     if skipped:
         line += f" {'Uma remissão' if skipped == 1 else f'{core.count(skipped)} remissões'} sem endereço que se possa nomear não {'tem' if skipped == 1 else 'têm'} teorema."
     title = "Teoremas: " + ", ".join(theorems + own)
-    return f'<p class="lean">{how}<b>Verificado</b> · como?</a> <span title="{core.e(title)}">{line}</span></p>'
+    return f'<p class="lean">{how}Dados conferidos pelo Lean · o que isto quer dizer</a> <span title="{core.e(title)}">{line}</span></p>'
+
+
+@F.home(order=90)
+def home_links(c) -> str:
+    """The method and API pages, linked from the home page only while this module exists."""
+    return '<p class="meta home-foot"><a href="metodo.html">Método e limites</a> · <a href="api.html">API e MCP</a></p>'
 
 
 # ---- pages ------------------------------------------------------------------------------
@@ -195,6 +227,8 @@ def method_page(c) -> str:
     else:
         lean_state = "<p><b>Atenção:</b> a verificação Lean publicada no repositório não corresponde aos dados destas páginas. Nenhuma página afirma, por isso, que algo foi verificado.</p>"
 
+    counts_html = counts_section(c, info, defects, statuses)
+
     review_line = (
         f"Um programa encontrou {n(len(defects))} remissões para normas que não existem ou estão revogadas. "
         f"Um agente de IA leu cada uma nos atos publicados no Diário da República: "
@@ -218,7 +252,7 @@ def method_page(c) -> str:
     body = f"""<div class="read method">
   <h1>Método e limites</h1>
   <p class="epi">O que estes dados são, o que o programa faz com eles, o que o Lean prova e o que fica por provar.</p>
-  <nav class="toc-mini" aria-label="Nesta página"><a href="#dados">Os dados</a> · <a href="#programa">O programa</a> · <a href="#estados">Estados</a> · <a href="#lean">O que o Lean prova</a> · <a href="#limites">Limites</a> · <a href="#contribuir">Contribuir</a></nav>
+  <nav class="toc-mini" aria-label="Nesta página"><a href="#dados">Os dados</a> · <a href="#programa">O programa</a> · <a href="#estados">Estados</a> · <a href="#lean">O que o Lean prova</a> · <a href="#contagens">Contagens</a> · <a href="#limites">Limites</a> · <a href="#contribuir">Contribuir</a></nav>
 
   <section id="dados">
   <h2>Os dados</h2>
@@ -230,7 +264,8 @@ def method_page(c) -> str:
   <section id="programa">
   <h2>O programa</h2>
   <p>Um programa lê cada artigo e encontra as remissões com uma gramática escrita à mão para a forma como a lei portuguesa cita («alínea b) do n.º 3 do artigo 15.º do Código do Trabalho», «número anterior», «artigos 240.º a 242.º»). Depois decide para onde cada uma aponta. A regra é não adivinhar: se o texto admite outra leitura, a remissão fica ambígua e não é ligada.</p>
-  <p><b>Nenhum modelo de linguagem é usado</b>, nem para ler o texto, nem para construir estas páginas. Tudo é determinístico: os mesmos dados dão sempre as mesmas páginas. Encontrou {n(len(c.refs))} remissões nos {len(c.slugs)} códigos.</p>
+  <p><b>Nenhum modelo de linguagem lê o texto nem decide uma ligação.</b> A gramática, o resolvedor e a construção destas páginas são determinísticos: os mesmos dados dão sempre as mesmas páginas. Encontrou {n(len(c.refs))} remissões nos {len(c.slugs)} códigos.</p>
+  <p>Depois, um agente de IA leu as remissões partidas nos atos publicados no Diário da República e deu uma opinião sobre cada uma. Essas leituras aparecem sempre marcadas como de IA, em Rever e em cada artigo, e nunca entram nos dados, nas ligações nem nas provas.</p>
   </section>
 
   <section id="estados">
@@ -260,8 +295,10 @@ def method_page(c) -> str:
     <li>que cada remissão foi lida como a frase quer dizer;</li>
     <li>qualquer coisa sobre o efeito jurídico. «Remete para uma norma revogada» é uma afirmação sobre o texto: a norma revogada pode continuar a aplicar-se a factos anteriores, e muitas destas remissões são lapsos que qualquer jurista lê sem tropeçar.</li>
   </ul>
-  <p>Em cada artigo, a linha «Verificado · como?» diz o que o Lean conferiu para esse artigo; os nomes dos teoremas aparecem ao passar o rato.</p>
+  <p>Em cada artigo, a linha «Dados conferidos pelo Lean» diz o que o Lean conferiu nos dados desse artigo: que cada disposição citada existe nos dados com o estado que a página mostra (ou que não existe). Não diz que a citação foi lida como a frase quer dizer. Os nomes dos teoremas aparecem ao passar o rato.</p>
   </section>
+
+  {counts_html}
 
   <section id="limites">
   <h2>Limites</h2>
@@ -272,6 +309,7 @@ def method_page(c) -> str:
     <li><b>Os números e alíneas são deduzidos.</b> O DRE guarda o artigo inteiro; o programa corta-o pela numeração. Onde a numeração falha, o artigo nunca é apontado como tendo uma divisão em falta.</li>
     <li><b>O que a gramática não vê não conta.</b> Uma citação escrita de forma que o programa não reconhece não aparece em lado nenhum; quantas são não está medido. {n(statuses['ambiguous'])} remissões ficaram ambíguas e {n(statuses['unsupported'])} não foram analisadas.</li>
     {sample_line}
+    <li><b>Uma remissão pode ser ligada ao código errado.</b> No Código de Processo Penal, art. 187.º, n.º 2, alínea e), «artigos 262.º, 264.º, na parte em que remete para o artigo 262.º, e 267.º, […] do Código Penal»: o nome do código só vem no fim, e o programa ligou os primeiros artigos ao próprio Código de Processo Penal. O Lean não o deteta, porque esses artigos existem. Quem encontrar um caso destes pode assinalá-lo em «Melhorar esta página», no fim de cada artigo; é assim que o programa é corrigido.</li>
     <li><b>Listas julgadas item a item.</b> Em «n.os 3, 4, 6 e 10 do artigo 72.º» só o número que falta é assinalado, mesmo que o artigo tenha sido renumerado e os outros apontem agora para outro conteúdo.</li>
     <li><b>Quem leu.</b> {e(review_line)}</li>
   </ul>
@@ -285,6 +323,55 @@ def method_page(c) -> str:
   </section>
 </div>"""
     return core.frame("Método e limites", body, "", here="metodo.html", kind="method")
+
+
+def counts_section(c, info: dict, defects: list, statuses: Counter) -> str:
+    """Why the numbers a reader meets on different pages differ: what each one counts, computed."""
+    n = core.count
+    items = []
+    cand = {d["id"][2:] for d in defects}
+    items.append(f"<li><b>{n(len(defects))} remissões partidas</b> (Início, Rever): remissões de uma disposição dos códigos para uma disposição que não existe ou está revogada, que o programa aponta como candidatas; cada uma conta uma vez.</li>")
+    linked = sum(statuses[s] for s in core.LINKED)
+    if info["ok"] and info["codes"]:
+        lean_refs, exc = len(info["uids"]), info["exceptions"]
+        no_key = len(cand - info["uids"])
+        extra = exc - cand
+        by = {r["uid"]: r for r in c.refs}
+        suspended = sum(1 for u in extra if u in by and (c.provisions.get(by[u]["target_id"] or "") or {}).get("status") == "suspended")
+        parts = [f"as {n(len(exc & cand))} remissões partidas que têm endereço"]
+        if suspended:
+            parts.append(f"{n(suspended)} para disposições suspensas, que o programa não aponta como partidas")
+        if len(extra) - suspended:
+            parts.append(f"{n(len(extra) - suspended)} outras que o programa não aponta como candidatas")
+        items.append(f"<li><b>{n(len(exc))} no Lean</b> (O que o Lean prova): as remissões que não chegam a uma norma em vigor: {', '.join(parts)}"
+                     + (f"; {'falta' if no_key == 1 else 'faltam'} {n(no_key)} {'remissão partida' if no_key == 1 else 'remissões partidas'} sem endereço que se possa nomear" if no_key else "") + ".</li>")
+        if lean_refs != linked:
+            gap = linked - lean_refs
+            items.append(f"<li><b>{n(lean_refs)} remissões no Lean, {n(linked)} na tabela de estados</b>: a tabela conta todas as remissões para disposições dos códigos; o Lean, as que têm endereço ({n(gap)} não {'tem' if gap == 1 else 'têm'}).</li>")
+    try:
+        from features import graph as G
+        g = G.graph(c)
+        bad = sum(1 for st, _ in g.edges.values() if st != "ok")
+        items.append(f"<li><b>{n(bad)} no mapa de Ligações</b>: pares de artigos, não remissões. Várias remissões entre os mesmos dois artigos contam uma vez; as remissões dentro do mesmo artigo e as do diploma de aprovação não são linhas do mapa.</li>")
+    except Exception:  # the map is another feature; without it there is no such number
+        g = None
+    ex = _example_key(c)
+    if ex:
+        inst = c.by_slug[ex[0]]
+        art = next(a for a in c.articles[inst["id"]] if core.article_key(inst, a["id"]) == ex[1])
+        badge_n = len(checked_refs(c, art))
+        targets = {r["target_id"] for r in c.outgoing.get(art["id"], []) if r["status"] in core.LINKED and c.article_of(r["target_id"]) and c.article_of(r["target_id"]) != art["id"]}
+        arts = len(g.out.get(art["id"], ())) if g else None
+        label = f"{core.fix_label(art['label'])} do {core.code_name(inst)}"
+        items.append(
+            f"<li><b>Num artigo</b>, por exemplo o <a href=\"{core.e(ex[0])}/{core.e(ex[1])}.html\">{core.e(label)}</a>: a linha do Lean conta cada remissão ({n(badge_n)}), também as repetidas e as que apontam para o próprio artigo; "
+            f"«Remete para» lista cada disposição citada uma vez, fora do próprio artigo ({n(len(targets))})"
+            + (f"; o bloco Ligações conta artigos ({n(arts)})" if arts is not None else "") + ".</li>")
+    return f"""<section id="contagens">
+  <h2>Contagens</h2>
+  <p>Os números de páginas diferentes contam coisas diferentes:</p>
+  <ul class="limits">{"".join(items)}</ul>
+  </section>"""
 
 
 # ---- API page ---------------------------------------------------------------------------
@@ -348,7 +435,7 @@ def api_page(c, out: Path) -> str:
     files.append(("data/search.json", "Todos os artigos, para procurar: <code>[código, artigo, rótulo, epígrafe, estado, 1 se do código / 0 se do diploma de aprovação]</code>.",
                   _show(rows[0], compact=True) if rows else ""))
     if key and key in units:
-        files.append((f"data/units/{slug}.json", "Por código: para cada artigo, <code>[estado, data da redação, epígrafe, ato da última redação, {divisão: estado}]</code>. É o que a verificação de documentos usa.",
+        files.append((f"data/units/{slug}.json", "Por código: para cada artigo, <code>[estado, data da redação, epígrafe, ato da última redação, {divisão: estado}]</code> e, só quando a redação mostrada produz efeitos depois da data dos dados, um sexto campo com essa data. É o que a verificação de documentos usa.",
                       _show({key: units[key]}, compact=True)))
     if record:
         files.append((f"data/a/{slug}/{key}.json", "Por artigo: texto (sem marcação), estado, divisões, o que cita, o que o cita, endereço da página.",
