@@ -24,9 +24,9 @@ from features.common import KINDS, NAMED as ACT_NAMED, acts, full_year
 
 F.nav("alteracoes.html", "Alterações", order=40)
 F.script("lawyer.js", ("changes", "definitions", "limits"))
-F.tool("alteracoes.html", "Alterações", "O que mudou nos códigos no último ano e o que vai mudar; feeds para seguir", 40)
-F.tool("definicoes.html", "Definições", "Os termos que os códigos definem, com o artigo e a frase", 50)
-F.tool("prazos.html", "Prazos", "Os prazos escritos no texto, por código e por unidade", 60)
+F.tool("alteracoes.html", "Alterações", "O que mudou nos códigos no último ano e o que vai mudar; feeds para seguir", 40, group="Acompanhar")
+F.tool("definicoes.html", "Definições", "Os termos que os códigos definem, com o artigo e a frase", 50, group="Ler")
+F.tool("prazos.html", "Prazos", "Os prazos escritos no texto, por código e por unidade", 60, group="Ler")
 
 MONTHS_FULL = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 # DRE's amendment notes, in the words a reader expects.

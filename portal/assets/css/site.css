@@ -24,10 +24,8 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 
 /* article: one line on what Lean checked */
 p.lean { margin: -12px 0 22px; font-size: 13px; color: var(--muted); }
-p.lean a.how { color: var(--ok); white-space: nowrap; margin-right: 4px; }
-p.lean a.how b { font-weight: 600; }
-p.lean.off a.how { color: var(--muted); }
-p.lean a.how:hover { text-decoration: underline; }
+p.lean a.how { display: block; width: fit-content; color: var(--muted); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; margin-right: 4px; }
+p.lean a.how:hover { color: var(--link); text-decoration-color: currentColor; }
 
 /* method and API */
 .method section, .api section { margin-top: 8px; }
@@ -87,6 +85,18 @@ th.nowrap, td.nowrap { white-space: nowrap; }
 
 @media (max-width: 640px) {
   .tgroups { columns: 1; }
+  .checkrow { flex-direction: column; align-items: stretch; gap: 12px; }
+  .checkrow label { flex-direction: column; align-items: stretch; gap: 4px; }
+  .checkrow select, .checkrow input[type="date"] { width: 100%; max-width: 100%; }
+  .checkrow .btn { margin-left: 0; align-self: flex-start; }
+  /* The report as stacked rows: the state must be seen without scrolling sideways. */
+  #result table { min-width: 0; }
+  #result thead { display: none; }
+  #result tr { display: block; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  #result tbody tr:last-child { border-bottom: 0; }
+  #result th, #result td { display: block; width: auto !important; padding: 2px 0; border: 0; }
+  #result td:nth-child(3) { display: inline; }
+  #result td:nth-child(4) { display: inline; padding-left: 6px; color: var(--muted); }
   .codes-t th, .codes-t td { padding-right: 6px; font-size: 13px; }
   p.lean { margin-top: -10px; }
 }

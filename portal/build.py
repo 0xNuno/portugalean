@@ -420,7 +420,7 @@ SITE = {"ask": False}
 
 def frame(title: str, body: str, base: str, here: str = "", scripts: tuple[str, ...] = ("app.js",), meta: str = "", search: bool = True, kind: str = "page") -> str:
     nav = [(href, label) for _, (href, label) in features.NAV]
-    nav += [("verificar.html", 'Verificar<span class="long"> documento</span>'), ("rever.html", "Rever")]
+    nav += [("verificar.html", 'Verificar<span class="long"> documento</span>'), ("rever.html", 'Rever<span class="long"> remissões</span>')]
     if SITE["ask"]:
         nav.append(("perguntar.html", "Perguntar"))
     current = ' aria-current="page"'
@@ -817,16 +817,9 @@ def toc_page(c: Corpus, inst: dict) -> str:
 # ---- home ----------------------------------------------------------------------------------
 
 def home_page(c: Corpus) -> str:
-    # The tool list is grouped; a tool chooses its group with features.tool(group=…). Tools
-    # that do not are placed by their address (the pages the spec names), else by order.
+    # The tool list is grouped; a tool chooses its group with features.tool(group=…), and one
+    # that does not is placed by its order.
     groups = ["Ler", "Verificar", "Acompanhar", "Contribuir"]
-    group_of = {
-        "pesquisa.html": "Ler", "materias/index.html": "Ler", "ligacoes.html": "Ler", "diplomas.html": "Ler",
-        "definicoes.html": "Ler", "prazos.html": "Ler", "pasta.html": "Ler", "perguntar.html": "Ler",
-        "verificar.html": "Verificar", "revogados.html": "Verificar",
-        "alteracoes.html": "Acompanhar",
-        "rever.html": "Contribuir",
-    }
     defects = c.all_defects()
     unread: dict[str, int] = defaultdict(int)
     for d in defects:
@@ -857,7 +850,7 @@ def home_page(c: Corpus) -> str:
     tools += [(href, title, line, order) for order, (href, title, line) in features.TOOLS]
 
     def group(href: str, order: int) -> str:
-        chosen = getattr(features, "GROUPS", {}).get(href) or group_of.get(href)
+        chosen = {"verificar.html": "Verificar", "rever.html": "Contribuir", "perguntar.html": "Ler"}.get(href) or getattr(features, "GROUPS", {}).get(href)
         if chosen in groups:
             return chosen
         return groups[0 if order < 40 else 1 if order < 60 else 2 if order < 80 else 3]
@@ -877,7 +870,7 @@ def home_page(c: Corpus) -> str:
     <input id="q" name="q" type="search" autocomplete="off" placeholder="art. 1937 CC, ou uma palavra: arrendamento" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-hits">
     <ol class="hits" id="q-hits" role="listbox" hidden></ol>
   </form>
-  <p class="stats">{count(articles)} artigos · {count(len(c.refs))} remissões · texto do DRE em vigor a {e(day(c.as_of))} · <a href="metodo.html">como é feito</a></p>
+  <p class="stats">{count(articles)} artigos · {count(len(c.refs))} remissões · texto do DRE em vigor a {e(day(c.as_of))}</p>
   <div class="tgroups">{blocks}</div>
   <h2 class="codes-h">Códigos</h2>
   <div class="tbl codes-t"><table>
@@ -885,7 +878,6 @@ def home_page(c: Corpus) -> str:
     <tbody>{"".join(rows)}</tbody>
   </table></div>
   {features.render(features.HOME, c)}
-  <p class="meta home-foot"><a href="metodo.html">Método e limites</a> · <a href="api.html">API e MCP</a></p>
 </div>"""
     return frame("portugalean — a lei portuguesa, ligada", body, "", scripts=("app.js",), search=False, kind="home")
 
@@ -896,7 +888,7 @@ def check_page(c: Corpus) -> str:
     options = '<option value="">nenhum: assinalar</option>' + "".join(f'<option value="{s}">{e(code_name(c.by_slug[s]))}</option>' for s in c.slugs)
     body = f"""<div class="read wide">
   <h1>Verificar documento</h1>
-  <p class="epi">Cole o texto ou escolha um ficheiro .docx ou .txt. Cada citação de um dos códigos é procurada e comparada com o texto em vigor. O documento não sai do seu computador: tudo corre no navegador.</p>
+  <p class="epi">Cole o texto ou escolha um ficheiro .docx ou .txt. Cada citação de um dos códigos é procurada e comparada com o texto em vigor; as de outros diplomas são listadas, sem verificação. O documento não sai do seu computador: tudo corre no navegador.</p>
   <div class="drop" id="drop">
     <label for="file" class="btn">Escolher ficheiro</label>
     <input id="file" type="file" accept=".docx,.txt" class="sr">
@@ -905,7 +897,7 @@ def check_page(c: Corpus) -> str:
   <p id="ferr" class="ferr" role="alert" hidden></p>
   <label class="sr" for="paste">Texto do documento</label>
   <textarea id="paste" rows="7" placeholder="…ou cole aqui o texto. Ex.: nos termos do n.º 4 do artigo 1074.º do Código Civil"></textarea>
-  <div class="row">
+  <div class="row checkrow">
     <label>Data do documento <input id="docdate" type="date"></label>
     <label>Quando o código não é nomeado <select id="defcode">{options}</select></label>
     <button id="run" class="btn dark" type="button">Verificar</button>
@@ -1075,6 +1067,11 @@ def write_data(c: Corpus, out: Path) -> None:
             units = {unit_anchor(u["id"], a["id"]): u["status"] for u in c.units.get(a["id"], [])}
             if principal:
                 units_out[key] = [a["status"], a["version_date"], clean_epigrafe(a["epigrafe"]), act_name(maker["amending_title"]) if maker else "", units]
+                # A sixth field only for a wording DRE already shows but whose act takes effect
+                # after the data's date (CPC 549.º, from 10 Jun 2027): the document check must
+                # call that a scheduled change, not a change.
+                if maker and re.match(r"\d{4}-\d{2}-\d{2}$", maker["effective_date"] or "") and maker["effective_date"] > c.as_of:
+                    units_out[key].append(maker["effective_date"])
             outgoing = []
             for ref in c.outgoing.get(a["id"], []):
                 if ref["status"] in LINKED and c.article_of(ref["target_id"]):

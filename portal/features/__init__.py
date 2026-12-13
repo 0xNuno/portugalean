@@ -21,9 +21,9 @@ Lower `order` comes first. Stylesheets in portal/assets/css/*.css are appended t
 
 The home page lists the tools in four groups, in this order: "Ler" (reading and finding the
 law), "Verificar" (checking citations and data), "Acompanhar" (following changes) and
-"Contribuir" (sending readings and corrections). Pass `group=` to choose one; without it
-home_page (portal/build.py) places a tool by its address if it knows it, else by `order`: below 40
-Ler, 40-59 Verificar, 60-79 Acompanhar, 80 and above Contribuir.
+"Contribuir" (sending readings and corrections). Pass `group=` to choose one; without it a
+tool is placed by `order`: below 40 Ler, 40-59 Verificar, 60-79 Acompanhar, 80 and above
+Contribuir.
 """
 
 from __future__ import annotations

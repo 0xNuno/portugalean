@@ -47,7 +47,9 @@
   }
 
   // ---- the queue -------------------------------------------------------------------------
-  const code = new URLSearchParams(location.search).get('codigo');
+  // Only a code the page knows filters the queue; anything else in the address is ignored.
+  const asked = new URLSearchParams(location.search).get('codigo');
+  const code = asked && Object.hasOwn(names, asked) ? asked : null;
   const inCode = (c) => !code || c.dataset.code === code;
   // The server's order (no lawyer reading first, then the program's rank), with what this
   // visitor skipped after the rest, in the order skipped, and what they sent at the end.
@@ -133,7 +135,7 @@
     if (card) { showAll = false; $('all').setAttribute('aria-pressed', 'false'); $('all').textContent = 'Ver todas'; show(card, true); }
   });
 
-  if (code && names[code]) {
+  if (code && Object.hasOwn(names, code)) {
     const a = document.createElement('a');
     a.href = location.pathname;
     a.textContent = 'todos os códigos';

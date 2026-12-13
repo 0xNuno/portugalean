@@ -31,7 +31,7 @@ ROLE_ORDER = ["regime geral", "regulamentação", "regime transitório", "citado
 PT_ROLE = {"citado": "citado nos artigos", "alteração": "alterou artigos"}
 
 F.nav("materias/index.html", "Matérias", order=10)
-F.tool("materias/index.html", "Matérias", "O regime de um assunto: os artigos dos códigos e os diplomas avulsos, num só sítio", 10)
+F.tool("materias/index.html", "Matérias", "O regime de um assunto: os artigos dos códigos e os diplomas avulsos, num só sítio", 10, group="Ler")
 # The graph component belongs to another feature; without it the page shows the list alone,
 # and no script is asked for that is not there.
 if GRAPH_JS.exists():
