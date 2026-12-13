@@ -162,7 +162,9 @@ The site sends nothing itself.
 - `lei/diplomas.html`: every act in DRE's catalog of consolidated acts, searched in the
   browser by number (`dl 262/86`) or words, filtered by kind. The list is
   `data/diplomas.json.gz` (about 0.3 MB), read only by that page and unpacked by the browser.
-- `lei/diplomas/<tipo>-<key>.html`: a page per act the codes cite, with every citing article.
+- `lei/diplomas/<tipo>-<key>.html`: a page per act the codes cite or a subject file
+  (`datasets/subjects/`) names, with every citing article and what the act changed in the codes.
+  `diplomas.html?q=DL 160/2006&tipo=decreto-lei` opens with that search.
 - `lei/revogados.html`: the whole-corpus report's acts repealed and still cited, and the
   repeals published that take effect later.
 - On article pages, "Outros diplomas citados" (each act the article cites outside the nine
