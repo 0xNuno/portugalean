@@ -795,18 +795,58 @@ def toc_page(c: Corpus, inst: dict) -> str:
 # ---- home ----------------------------------------------------------------------------------
 
 def home_page(c: Corpus) -> str:
+    # The tool list is grouped; a tool chooses its group with features.tool(group=…). Tools
+    # that do not are placed by their address (the pages the spec names), else by order.
+    groups = ["Ler", "Verificar", "Acompanhar", "Contribuir"]
+    group_of = {
+        "pesquisa.html": "Ler", "materias/index.html": "Ler", "ligacoes.html": "Ler", "diplomas.html": "Ler",
+        "definicoes.html": "Ler", "prazos.html": "Ler", "pasta.html": "Ler", "perguntar.html": "Ler",
+        "verificar.html": "Verificar", "revogados.html": "Verificar",
+        "alteracoes.html": "Acompanhar",
+        "rever.html": "Contribuir",
+    }
+    defects = c.all_defects()
+    unread: dict[str, int] = defaultdict(int)
+    for d in defects:
+        if not lawyer_readings(d):
+            unread[c.inst(c.article_of(d["source"]["provision"]))["slug"]] += 1
+    refs_of: dict[str, int] = defaultdict(int)
+    for r in c.refs:
+        refs_of[c.provisions[r["source_article_id"]]["instrument_id"]] += 1
     rows = []
     for slug in c.slugs:
         inst = c.by_slug[slug]
         arts = [a for a in c.articles[inst["id"]] if a["body"] == inst["principal_body"]]
-        broken = sum(len(c.defects.get(a["id"], [])) for a in c.articles[inst["id"]])
-        flag = f'<span class="bad-n">{broken} por rever</span>' if broken else ""
-        rows.append(f'<li><a href="{slug}/index.html">{e(code_name(inst))}</a><span class="n">{count(len(arts))} artigos</span>{flag}</li>')
-    refs = sum(1 for r in c.refs)
-    resolved = sum(1 for r in c.refs if r["status"] == "resolved")
+        todo = unread.get(slug, 0)
+        flag = f'<a class="bad-n" href="rever.html?codigo={slug}">{count(todo)}</a>' if todo else '<span class="none">—</span>'
+        rows.append(
+            f'<tr><th scope="row"><a href="{slug}/index.html">{e(code_name(inst))}</a></th>'
+            f'<td class="num">{count(len(arts))}</td><td class="num">{count(refs_of.get(inst["id"], 0))}</td><td class="num">{flag}</td></tr>'
+        )
     articles = sum(len(v) for v in c.articles.values())
-    defects = c.all_defects()
-    read = sum(1 for d in defects if lawyer_readings(d))
+
+    # Built-in pages first in their group, then what the features registered.
+    tools: list[tuple[str, str, str, int]] = [
+        ("verificar.html", "Verificar documento", "As citações de um contrato ou parecer ainda estão certas?", 0),
+        ("rever.html", "Rever remissões", f"{len(defects)} remissões para normas inexistentes ou revogadas · {sum(1 for d in defects if lawyer_readings(d))} lidas por juristas", 0),
+    ]
+    if SITE["ask"]:
+        tools.append(("perguntar.html", "Perguntar", "Em português, com citações verificadas", 0))
+    tools += [(href, title, line, order) for order, (href, title, line) in features.TOOLS]
+
+    def group(href: str, order: int) -> str:
+        chosen = getattr(features, "GROUPS", {}).get(href) or group_of.get(href)
+        if chosen in groups:
+            return chosen
+        return groups[0 if order < 40 else 1 if order < 60 else 2 if order < 80 else 3]
+
+    grouped: dict[str, list[str]] = defaultdict(list)
+    for href, title, line, order in tools:
+        grouped[group(href, order)].append(f'<li><a href="{href}"><b>{title}</b><span>{line}</span></a></li>')
+    blocks = "".join(
+        f'<section class="tgroup" aria-labelledby="g-{i}"><h2 id="g-{i}">{name}</h2><ul>{"".join(grouped[name])}</ul></section>'
+        for i, name in enumerate(groups) if grouped.get(name)
+    )
     body = f"""<div class="home">
   <h1>A lei portuguesa, ligada.</h1>
   <p class="lead">Cada artigo, número e alínea tem endereço próprio. Cada remissão é uma ligação que pode seguir.</p>
@@ -815,16 +855,15 @@ def home_page(c: Corpus) -> str:
     <input id="q" name="q" type="search" autocomplete="off" placeholder="art. 1937 CC, ou uma palavra: arrendamento" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-hits">
     <ol class="hits" id="q-hits" role="listbox" hidden></ol>
   </form>
-  <p class="stats">{count(articles)} artigos · {count(refs)} remissões, {count(resolved)} resolvidas · texto do DRE de {e(day(c.as_of))}</p>
-  <ul class="tools">
-    <li><a href="verificar.html"><b>Verificar documento</b><span>As citações de um contrato ou parecer ainda estão certas?</span></a></li>
-    <li><a href="rever.html"><b>Rever remissões</b><span>{len(defects)} remissões para normas inexistentes ou revogadas · {read} lidas por juristas</span></a></li>
-    {'<li><a href="perguntar.html"><b>Perguntar</b><span>Em português, com citações verificadas</span></a></li>' if SITE["ask"] else ""}
-    {"".join(f'<li><a href="{href}"><b>{title}</b><span>{line}</span></a></li>' for _, (href, title, line) in features.TOOLS)}
-  </ul>
-  <h2>Códigos</h2>
-  <ul class="codes">{"".join(rows)}</ul>
+  <p class="stats">{count(articles)} artigos · {count(len(c.refs))} remissões · texto do DRE em vigor a {e(day(c.as_of))} · <a href="metodo.html">como é feito</a></p>
+  <div class="tgroups">{blocks}</div>
+  <h2 class="codes-h">Códigos</h2>
+  <div class="tbl codes-t"><table>
+    <thead><tr><th scope="col"><span class="sr">Código</span></th><th scope="col" class="num">Artigos</th><th scope="col" class="num">Remissões</th><th scope="col" class="num"><abbr title="Remissões para normas que não existem ou estão revogadas, ainda sem leitura de um jurista">Partidas<span class="m-hide"> por rever</span></abbr></th></tr></thead>
+    <tbody>{"".join(rows)}</tbody>
+  </table></div>
   {features.render(features.HOME, c)}
+  <p class="meta home-foot"><a href="metodo.html">Método e limites</a> · <a href="api.html">API e MCP</a></p>
 </div>"""
     return frame("portugalean — a lei portuguesa, ligada", body, "", scripts=("app.js",), search=False, kind="home")
 
@@ -849,31 +888,63 @@ def check_page(c: Corpus) -> str:
     <label>Quando o código não é nomeado <select id="defcode">{options}</select></label>
     <button id="run" class="btn dark" type="button">Verificar</button>
   </div>
+  <p class="print-only" id="print-head"></p>
   <div id="summary" class="chips"></div>
+  <div class="export" id="export" role="group" aria-label="Exportar o relatório" hidden>
+    <button id="copy" class="btn" type="button">Copiar relatório</button>
+    <button id="csv" class="btn" type="button">Descarregar CSV</button>
+    <button id="print" class="btn" type="button">Imprimir</button>
+    <span id="export-msg" class="meta" role="status"></span>
+  </div>
   <div id="result"></div>
 </div>"""
-    return frame("Verificar documento", body, "", here="verificar.html", scripts=("app.js", "check.js"), kind="check")
+    # The report says which data it was checked against; the date is the snapshot's.
+    meta = f'<meta name="data-as-of" content="{e(c.as_of)}">\n'
+    return frame("Verificar documento", body, "", here="verificar.html", scripts=("app.js", "check.js"), meta=meta, kind="check")
 
 
 def review_page(c: Corpus) -> str:
+    """The candidates as a queue: those no lawyer has read first, in the program's order. In
+    the browser review.js shows one at a time, with Saltar and the next three; without it
+    every card is on the page."""
     verdicts = issue_options("verdict")
-    defects = c.all_defects()
+    defects = sorted(c.all_defects(), key=lambda d: (bool(lawyer_readings(d)), d["rank"] or 0))
+    kinds = {"lawyer": "Jurista", "person": "Outra pessoa", "ai_agent": "Agente de IA"}
     cards = []
     for d in defects:
         article = c.article_of(d["source"]["provision"])
+        slug = c.inst(article)["slug"]
         context = e(d.get("context") or d["quote"])
         context = context.replace("⟦", "<mark>").replace("⟧", "</mark>")
         rule = RULE_PT.get(d["rule"], "Remete para «{q}».").format(q=e(d["quote"]))
-        verdict = ai_verdict(d)
         lawyers = lawyer_readings(d)
-        note = (d.get("review") or {}).get("note")
         published = web((d.get("as_published") or {}).get("url") or d["source"]["url"])
-        cards.append(f"""<section class="card" id="{e(d['id'])}" data-id="{e(d['id'])}">
-  <h2><a href="{c.url(d['source']['provision'], '')}">{e(where(d['source']['path']))}</a> <span class="code">{e(c.inst(article)['slug'].upper())}</span></h2>
+
+        # Who has read it: the project's review, then each contributed reading, each labelled
+        # with the kind of reader it declared. Lawyers and AI agents are never counted together.
+        readers = []
+        review = d.get("review")
+        if review:
+            ai = review["reviewer"].startswith("AI agent")
+            who = "Agente de IA do projeto" if ai else review["reviewer"]
+            acts = len(review.get("checked_against") or [])
+            note = f'<details class="ai"><summary>Nota{" (em inglês)" if ai else ""}</summary><p>{e(review.get("note"))}</p></details>' if review.get("note") else ""
+            readers.append(f'<li><b>{e(who)}</b> · {e(VERDICT_PT.get(review["verdict"], review["verdict"]))}{f" · {e(day(review.get('date')))}" if review.get("date") else ""}{f" · leu {acts} {'ato' if acts == 1 else 'atos'} publicados" if acts else ""}{note}</li>')
+        for r in sorted(d["readings"], key=lambda r: (r["reviewer"]["kind"] != "lawyer", r["date"])):
+            rv = r["reviewer"]
+            name = rv.get("name") or rv["github"]
+            model = f" ({e(rv['model'])})" if rv["kind"] == "ai_agent" and rv.get("model") else ""
+            note = f'<details class="ai"><summary>Nota</summary><p>{e(r["note"])}</p></details>' if r.get("note") else ""
+            readers.append(f'<li><b>{e(kinds.get(rv["kind"], rv["kind"]))}</b>{model} · {e(name)} · {e(VERDICT_PT.get(r["verdict"], r["verdict"]))} · {e(day(r["date"]))}{note}</li>')
+        if not lawyers:
+            readers.append('<li class="none">Nenhum jurista, ainda.</li>')
+        cards.append(f"""<section class="card" id="{e(d['id'])}" data-id="{e(d['id'])}" data-code="{e(slug)}" data-read="{len(lawyers)}" aria-labelledby="h-{e(d['id'])}">
+  <h2 id="h-{e(d['id'])}" tabindex="-1"><a href="{c.url(d['source']['provision'], '')}">{e(where(d['source']['path']))}</a> <span class="code">{e(slug.upper())}</span></h2>
   <blockquote class="law">{context}</blockquote>
   <p>{rule}</p>
-  <p class="meta">{e(d['id'])} · IA: {e(VERDICT_PT.get(verdict, verdict) if verdict else "por ler")} · Juristas: {len(lawyers) or "ainda ninguém"}{f' · <a href="{e(published)}">ato no DRE</a>' if published else ""}</p>
-  {f'<details class="ai"><summary>Leitura da IA (em inglês)</summary><p>{e(note)}</p></details>' if note else ""}
+  <p class="meta">{e(d['id'])}{f' · <a href="{e(published)}">ato no DRE</a>' if published else ""}</p>
+  <h3 class="who-h">Quem já leu</h3>
+  <ul class="who">{"".join(readers)}</ul>
   <fieldset>
     <legend>O programa tem razão?</legend>
     <label><input type="radio" name="v-{e(d['id'])}" value="0"> Sim, está partida</label>
@@ -882,18 +953,32 @@ def review_page(c: Corpus) -> str:
   </fieldset>
   <label class="sr" for="w-{e(d['id'])}">Porquê</label>
   <textarea id="w-{e(d['id'])}" rows="2" placeholder="Porquê? Uma frase e o artigo em que se baseia."></textarea>
-  <a class="btn send" href="{e(ISSUE_URL + '&' + urlencode({'title': d['id'] + ': ', 'finding': d['id']}))}" target="_blank" rel="noopener">Enviar leitura</a>
+  <p class="sendrow"><a class="btn send" href="{e(ISSUE_URL + '&' + urlencode({'title': d['id'] + ': ', 'finding': d['id']}))}" target="_blank" rel="noopener">Enviar leitura</a> <span class="sent-note" hidden>Abriu o formulário no GitHub. Obrigado.</span></p>
 </section>""")
     read = sum(1 for d in defects if lawyer_readings(d))
     tally = {v: sum(1 for d in defects if ai_verdict(d) == v) for v in ("confirmed", "uncertain", "rejected")}
     ai = f"{tally['confirmed']} confirmadas e {tally['uncertain']} incertas" + (f", {tally['rejected']} rejeitadas" if tally["rejected"] else "")
-    body = f"""<div class="read">
+    names = {s: code_name(c.by_slug[s]) for s in c.slugs}
+    body = f"""<div class="read review">
   <h1>Rever remissões</h1>
-  <p class="epi">Um programa encontrou {len(defects)} remissões para normas que não existem ou estão revogadas nos {len(c.slugs)} códigos. Uma IA leu-as nos atos publicados: {ai}. Falta o olhar de um jurista: {read} de {len(defects)} lidas.</p>
-  <p class="meta">Enviar abre o formulário do projeto no GitHub, já preenchido. É preciso uma conta GitHub; o seu nome só é publicado se o autorizar lá.</p>
+  <p class="epi">Um programa encontrou {len(defects)} remissões para normas que não existem ou estão revogadas nos {len(c.slugs)} códigos. Uma IA leu-as nos atos publicados: {ai}. Falta o olhar de um jurista.</p>
+  <div class="progress"><progress max="{len(defects)}" value="{read}" aria-labelledby="prog-l"></progress> <span id="prog-l">{read} de {len(defects)} lidas por juristas</span> <span id="mine" class="meta"></span></div>
+  <p class="meta">Enviar abre o formulário do projeto no GitHub, já preenchido. É preciso uma conta GitHub; o seu nome só é publicado se o autorizar lá. Nada é enviado por este site.</p>
+  <div class="queue" id="queue" hidden>
+    <span id="qpos" aria-live="polite"></span>
+    <span id="qcode"></span>
+    <button id="skip" class="btn" type="button">Saltar</button>
+    <button id="all" class="btn" type="button" aria-pressed="false">Ver todas</button>
+  </div>
+  <div id="cards">
   {"".join(cards)}
+  </div>
+  <nav class="next" id="next" aria-labelledby="next-h" hidden><h2 id="next-h">A seguir na fila</h2><ol></ol></nav>
 </div>"""
-    meta = f'<meta name="issue-url" content="{e(ISSUE_URL)}">\n<meta name="issue-verdicts" content="{e(json.dumps(verdicts, ensure_ascii=False))}">\n'
+    meta = (
+        f'<meta name="issue-url" content="{e(ISSUE_URL)}">\n<meta name="issue-verdicts" content="{e(json.dumps(verdicts, ensure_ascii=False))}">\n'
+        f'<meta name="code-names" content="{e(json.dumps(names, ensure_ascii=False))}">\n'
+    )
     return frame("Rever remissões", body, "", here="rever.html", scripts=("app.js", "review.js"), meta=meta, kind="review")
 
 

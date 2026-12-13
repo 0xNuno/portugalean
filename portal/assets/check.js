@@ -300,15 +300,25 @@
     }
   }
 
-  function show(list, docDate) {
+  // The summary as [tone, words]: the chips on the page and the first lines of the report.
+  function summarize(list) {
     const n = (s) => list.filter((r) => r.state === s).length;
-    const chips = [`<span>${list.length} ${list.length === 1 ? 'disposição citada' : 'disposições citadas'}</span>`];
-    if (n('gone')) chips.push(`<span class="bad">${n('gone')} revogada${n('gone') > 1 ? 's' : ''}</span>`);
-    if (n('missing')) chips.push(`<span class="bad">${n('missing')} não existe${n('missing') > 1 ? 'm' : ''}</span>`);
-    if (n('changed')) chips.push(`<span class="warn">${n('changed')} alterada${n('changed') > 1 ? 's' : ''} desde o documento</span>`);
-    if (n('unknown')) chips.push(`<span class="warn">${n('unknown')} sem código indicado</span>`);
-    if (n('same')) chips.push(`<span class="ok">${n('same')} sem alterações</span>`);
-    $('summary').innerHTML = list.length ? chips.join('') : '<span>Nenhuma citação dos códigos encontrada</span>';
+    const out = [['', `${list.length} ${list.length === 1 ? 'disposição citada' : 'disposições citadas'}`]];
+    if (n('gone')) out.push(['bad', `${n('gone')} revogada${n('gone') > 1 ? 's' : ''}`]);
+    if (n('missing')) out.push(['bad', `${n('missing')} não existe${n('missing') > 1 ? 'm' : ''}`]);
+    if (n('changed')) out.push(['warn', `${n('changed')} alterada${n('changed') > 1 ? 's' : ''} desde o documento`]);
+    if (n('unknown')) out.push(['warn', `${n('unknown')} sem código indicado`]);
+    if (n('same')) out.push(['ok', `${n('same')} sem alterações`]);
+    return out;
+  }
+
+  let last = null;
+  function show(list, docDate) {
+    last = list.length ? { list, docDate } : null;
+    $('export').hidden = !last;
+    $('export-msg').textContent = '';
+    printHead();
+    $('summary').innerHTML = list.length ? summarize(list).map(([tone, words]) => `<span${tone ? ` class="${tone}"` : ''}>${esc(words)}</span>`).join('') : '<span>Nenhuma citação dos códigos encontrada</span>';
     if (!list.length) { $('result').innerHTML = ''; return; }
     const tone = { missing: 'bad-t', gone: 'bad-t', changed: 'warn-t', unknown: 'warn-t', same: '' };
     const code = (r) => (r.slug ? r.slug.toUpperCase() : '?');
@@ -321,15 +331,104 @@
     $('result').innerHTML = `<div class="tbl"><table><thead><tr><th scope="col" style="width:30%">No documento</th><th scope="col" style="width:30%">Disposição</th><th scope="col" style="width:14%">Estado</th><th scope="col" style="width:26%">${head}</th></tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
+  // ---- the report, out of the page ---------------------------------------------------------
+  // Plain text, CSV and print. Made here from what is on the screen; nothing is sent anywhere.
+  const asOf = (document.querySelector('meta[name="data-as-of"]') || {}).content || '';
+  const absolute = (href) => {
+    if (!href) return '';
+    try { return new URL(href, location.href).href; } catch { return href; }
+  };
+  const codeOf = (r) => (r.slug ? r.slug.toUpperCase() : '?');
+
+  function reportText(list, docDate, dataDate, today) {
+    const lines = [
+      'Verificação de citações — portugalean',
+      `Verificado a ${day(today)}, contra o texto consolidado do DRE em vigor a ${day(dataDate)}. Sem valor legal: a versão oficial é a do Diário da República.`,
+      docDate ? `Data do documento: ${day(docDate)}.` : 'Documento sem data indicada.',
+      summarize(list).map(([, words]) => words).join(' · '),
+      '',
+    ];
+    list.forEach((r, i) => {
+      lines.push(`${i + 1}. «${r.quote}»${r.times > 1 ? ` (${r.times} vezes)` : ''}`);
+      lines.push(`   ${r.label} · ${codeOf(r)}${r.epi ? ` (${r.epi})` : ''} — ${r.status}${r.since ? ` — ${r.since}` : ''}`);
+      if (r.href) lines.push(`   ${absolute(r.href)}`);
+    });
+    return lines.join('\n') + '\n';
+  }
+
+  // Semicolons, as a spreadsheet set to Portuguese expects; a cell that would start a formula
+  // is prefixed with an apostrophe, so a quote from the document cannot run as one.
+  function csv(list, docDate) {
+    const cell = (v) => {
+      let s = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const head = ['No documento', 'Vezes', 'Disposição', 'Código', 'Epígrafe', 'Estado', docDate ? `Desde ${day(docDate)}` : 'Redação', 'Ligação'];
+    const rows = list.map((r) => [r.quote, r.times, r.label, codeOf(r), r.epi || '', r.status, r.since, absolute(r.href)]);
+    return '﻿' + [head, ...rows].map((row) => row.map(cell).join(';')).join('\r\n') + '\r\n';
+  }
+
+  const todayIso = () => new Date().toISOString().slice(0, 10);
+  const say = (msg) => { $('export-msg').textContent = msg; };
+
+  async function copyReport() {
+    if (!last) return;
+    const text = reportText(last.list, last.docDate, asOf, todayIso());
+    try {
+      await navigator.clipboard.writeText(text);
+      say('Relatório copiado.');
+    } catch {
+      // Older browsers, or a page without clipboard permission: a hidden textarea.
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.className = 'sr';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      area.remove();
+      say(ok ? 'Relatório copiado.' : 'Não foi possível copiar. Use Imprimir ou o CSV.');
+    }
+  }
+
+  function downloadCsv() {
+    if (!last) return;
+    const blob = new Blob([csv(last.list, last.docDate)], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `verificacao-citacoes-${todayIso()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    say('CSV descarregado.');
+  }
+
+  // The printed page says what it was checked against, whichever way it is printed.
+  function printHead() {
+    $('print-head').textContent = last ? `portugalean · verificado a ${day(todayIso())}, contra o texto consolidado do DRE em vigor a ${day(asOf)}, sem valor legal.` + (last.docDate ? ` Documento de ${day(last.docDate)}.` : ' Documento sem data indicada.') : '';
+  }
+
+  function printReport() {
+    if (!last) return;
+    printHead();
+    window.print();
+  }
+
   $('file').addEventListener('change', (ev) => ev.target.files[0] && readFile(ev.target.files[0]));
   const drop = $('drop');
   drop.addEventListener('dragover', (ev) => { ev.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', (ev) => { ev.preventDefault(); drop.classList.remove('over'); if (ev.dataTransfer.files[0]) readFile(ev.dataTransfer.files[0]); });
   $('run').addEventListener('click', run);
+  $('copy').addEventListener('click', copyReport);
+  $('csv').addEventListener('click', downloadCsv);
+  $('print').addEventListener('click', printReport);
+  if (window.addEventListener) window.addEventListener('beforeprint', printHead);
   $('docdate').addEventListener('change', () => { $('docdate').dataset.touched = $('docdate').value ? '1' : ''; run(); });
   $('defcode').addEventListener('change', () => { $('defcode').dataset.touched = '1'; run(); });
 
   // Exposed for the tests.
-  window.portalCheck = { find, judge, unzip, fold, xmlText, aliasTable };
+  window.portalCheck = { find, judge, unzip, fold, xmlText, aliasTable, reportText, csv, summarize };
 })();
