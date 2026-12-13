@@ -433,7 +433,7 @@ def frame(title: str, body: str, base: str, here: str = "", scripts: tuple[str, 
     <ol class="hits" id="find-hits" role="listbox" hidden></ol>
   </form>"""
     return f"""<!doctype html>
-<html lang="pt">
+<html lang="pt-PT">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -673,12 +673,24 @@ def article_page(c: Corpus, article: dict, prev: dict | None, nxt: dict | None) 
     # data's date (CPC 549.º, Decreto-Lei n.º 222/2026, from 10 Jun 2027). Say so above the text:
     # until then the earlier wording applies, and these data do not have it.
     if article["version_date"] and maker and (maker["effective_date"] or "") > c.as_of:
-        rows += f'<dt>Efeitos</dt><dd>{chip("a partir de " + day(maker["effective_date"]), "bad")}</dd>'
+        # In force, but not in the wording shown: say both in the status line.
+        rows = rows.replace(status_chip(article["status"]), chip("em vigor, na redação anterior", "ok"), 1)
+        rows += f'<dt>Efeitos</dt><dd>{chip("esta redação a partir de " + day(maker["effective_date"]), "bad")}</dd>'
         notes_future = (f'<aside class="note future"><p><b>Esta redação ainda não está em vigor.</b> O DRE já a publica como texto '
                         f'consolidado, mas a alteração do {e(act_name(maker["amending_title"]))} só produz efeitos a '
                         f'{e(day(maker["effective_date"]))}. Até lá vigora a redação anterior, que estes dados não incluem.</p></aside>')
     else:
         notes_future = ""
+    if article["status"] == "revoked":
+        # The text kept for a revoked article is its last wording before the repeal: say so,
+        # and by which act when DRE's notes name one.
+        repeal = next((a for a in history if (a["action"] or "").lower().startswith("revog")), None)
+        by_act = f" pelo {e(act_name(repeal['amending_title']))}" if repeal and act_name(repeal["amending_title"]) else ""
+        when = (repeal and repeal["effective_date"]) or article["repealed_on"]
+        when_txt = f", com efeitos a {e(day(when))}" if when else ""
+        notes_future += (f'<aside class="note future"><p><b>Artigo revogado{by_act}{when_txt}.</b> O texto abaixo é o da última '
+                         f'redação antes da revogação, mostrado só para referência.</p></aside>')
+        rows = re.sub(r"<dt>Redação</dt><dd>.*?</dd>", "", rows)
 
     notes = "".join(defect_note(c, d, base) for d in c.defects.get(article["id"], []))
 
