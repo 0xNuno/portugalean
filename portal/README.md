@@ -127,12 +127,17 @@ canvas (zoom, pan, hover card, filters, search, `#cc/1083` opens an article's ne
 Data: `data/graph/map.json` (the map) and `data/graph/<code>.json` (every edge touching the code,
 for the "Ligações" block on article pages, loaded when it scrolls into view).
 
-`assets/graph.js` is on every page and exposes `window.PortalGraph.mount(el, data, opts)` and
+`assets/graph.js` is loaded on article, map and subject pages (kinds `article`, `graph`,
+`materia`, `materias`) and exposes `window.PortalGraph.mount(el, data, opts)` and
 auto-mounts `<div class="pgraph" data-graph="PATH" data-focus="ID" data-height="420">`, reading
 `data/PATH` as `{"nodes": [{id, label, sub, href, kind: article|act|section, code, status:
 in_force|revoked|missing|outside, group}], "edges": [{source, target, status: ok|revoked|missing,
 n}]}`. `href` is relative to the portal, or absolute for acts on DRE. Optional node fields:
 `short` (label without the code, used when `opts.code` is the node's code), `cites`, `cited`.
+Without a focus, nodes cluster by `group` (named once), `outside` nodes (or the group "Fora desta
+matéria") sit pale on a ring around them and acts in a column on the right; in large graphs only
+the most connected nodes carry a label, the rest show it on hover or keyboard focus. A legend in
+words lists what the drawing has (revoked, missing, between codes, acts, outside).
 
 ### Matérias and contributions (`features/materias.py`, `features/contribute.py`)
 

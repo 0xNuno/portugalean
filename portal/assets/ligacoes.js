@@ -223,11 +223,11 @@
     ctx.globalAlpha = 1;
 
     // Lines: inside a code, between codes, to repealed or missing norms; each kind in one stroke.
-    const inner = new Path2D(), crossP = new Path2D(), bad = new Path2D();
+    const inner = new Path2D(), crossP = new Path2D(), bad = new Path2D(), missing = new Path2D();
     for (const e of edges) {
       if (!edgeOn[e.i] || litEdges.has(e.i)) continue;
       const a = nodes[e.s], b = nodes[e.t];
-      const p = e.st ? bad : e.cross ? crossP : inner;
+      const p = e.st === 2 ? missing : e.st ? bad : e.cross ? crossP : inner;
       if (e.cross) { const [x1, y1, mx, my, x2, y2] = curve(a, b); p.moveTo(x1, y1); p.quadraticCurveTo(mx, my, x2, y2); }
       else { p.moveTo(sx(a.x), sy(a.y)); p.lineTo(sx(b.x), sy(b.y)); }
     }
@@ -235,6 +235,8 @@
     ctx.strokeStyle = `rgba(${INK},${0.26 * dim})`; ctx.stroke(inner);
     ctx.lineWidth = 0.9; ctx.strokeStyle = `rgba(${LINK},${0.4 * dim})`; ctx.stroke(crossP);
     ctx.lineWidth = 1.5; ctx.strokeStyle = `rgba(${BAD},${0.9 * dim})`; ctx.stroke(bad);
+    // A citation of a division that does not exist: dashed, as in the legend and the focus view.
+    ctx.setLineDash([4, 3]); ctx.stroke(missing); ctx.setLineDash([]);
 
     // Points.
     const grey = new Path2D(), faint = new Path2D(), red = new Path2D(), redFaint = new Path2D();
@@ -258,6 +260,7 @@
         const colour = e.st ? `rgb(${BAD})` : e.cross ? `rgb(${LINK})` : `rgba(${INK},0.8)`;
         ctx.strokeStyle = colour; ctx.fillStyle = colour; ctx.lineWidth = 1.3;
         let tx, ty, fx, fy;
+        ctx.setLineDash(e.st === 2 ? [4, 3] : []);
         ctx.beginPath();
         if (e.cross) {
           const [x1, y1, mx, my, x2, y2] = curve(a, b);
@@ -268,6 +271,7 @@
           ctx.moveTo(fx, fy); ctx.lineTo(tx, ty);
         }
         ctx.stroke();
+        ctx.setLineDash([]);
         arrow(fx, fy, tx, ty, radius(b) + 1.5);
       }
       const n = nodes[lit], r = radius(n);
@@ -552,7 +556,9 @@
 
   function route() {
     if (!M) return;
-    const id = decodeURIComponent(location.hash.slice(1));
+    // A hand-typed or truncated address ('#%E0%A4') must not stop the page.
+    let id = '';
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { id = location.hash.slice(1); }
     if (msg) msg.textContent = '';
     if (!id) { if (focus) close(true); return; }
     const i = M.byId.get(id);
@@ -565,11 +571,12 @@
       }
       return;
     }
-    show(i, focus && focus.i === i ? focus.depth : 1);
+    // Two steps when that is still readable; one when the second step would crowd it.
+    show(i, focus && focus.i === i ? focus.depth : neighbourhood(i, 2).total <= TWO_STEPS ? 2 : 1);
   }
   window.addEventListener('hashchange', route);
 
-  const CAP1 = 60, CAP2 = 110;
+  const CAP1 = 60, CAP2 = 90, TWO_STEPS = 60;
   function neighbourhood(i, depth) {
     const { nodes, edges } = M;
     const deg = (k) => nodes[k].out.length + nodes[k].inc.length;
@@ -590,14 +597,10 @@
     const { nodes, edges, codes } = M;
     const n = nodes[i];
     const { keep, total } = neighbourhood(i, depth);
-    // Where each article is on the map now: the neighbourhood unfolds from there.
-    const from = {};
-    const head = 46;
-    for (const k of keep) from[nodes[k].id] = [sx(nodes[k].x), sy(nodes[k].y) - head];
     const data = {
       nodes: [...keep].map((k) => {
         const m = nodes[k];
-        return { id: m.id, label: `${m.slug.toUpperCase()} ${ordinal(m.key)}`, short: ordinal(m.key), sub: m.epi, href: `${m.slug}/${encodeURIComponent(m.key)}.html`, kind: 'article', code: m.slug, status: m.st ? 'revoked' : 'in_force', cites: m.out.length, cited: m.inc.length };
+        return { id: m.id, label: `${m.slug.toUpperCase()} ${ordinal(m.key)}`, short: ordinal(m.key), sub: m.epi, href: `${m.slug}/${encodeURIComponent(m.key)}.html`, kind: 'article', code: m.slug, group: codes[m.c].name, status: m.st ? 'revoked' : 'in_force', cites: m.out.length, cited: m.inc.length };
       }),
       edges: edges.filter((e) => keep.has(e.s) && keep.has(e.t)).map((e) => ({ source: nodes[e.s].id, target: nodes[e.t].id, status: ['ok', 'revoked', 'missing'][e.st], n: e.n })),
     };
@@ -611,18 +614,32 @@
       </div>
       <a class="btn" href="${esc(base + n.slug + '/' + encodeURIComponent(n.key) + '.html')}">Abrir o artigo</a>
     </div>
-    <div class="gf-graph"></div>
-    ${shown < total ? `<p class="meta gf-more">Mostra ${shown} de ${total} artigos: os mais ligados.</p>` : ''}`;
+    <div class="gf-graph"></div>`;
+    // The frame takes the height of what it shows, up to the map's own.
+    stage.style.height = '';
+    const full = stage.clientHeight;
     focusBox.hidden = false;
     canvas.classList.add('away');
     card.hidden = true;
     hover = -1;
     const graphBox = focusBox.querySelector('.gf-graph');
+    const headH = focusBox.querySelector('.gf-head').offsetHeight;
+    // Where each article is on the map now: the neighbourhood unfolds from there.
+    const from = {};
+    for (const k of keep) from[nodes[k].id] = [sx(nodes[k].x) - 8, sy(nodes[k].y) - headH - 4];
     const graph = window.PortalGraph.mount(graphBox, data, {
-      focus: n.id, code: n.slug, height: Math.max(260, graphBox.clientHeight || H - head), from: focus ? null : from,
+      focus: n.id, code: n.slug, height: Math.max(240, full - headH - 70), from: focus ? null : from, minHeight: 220,
       label: `Ligações de ${title}: à esquerda o que o cita, à direita aquilo para que remete`,
       onSelect: (node) => { location.hash = node.id; return true; },
     });
+    if (shown < total) {
+      const more = document.createElement('p');
+      more.className = 'meta gf-more';
+      more.textContent = `Mostra ${shown} de ${total} artigos, os mais ligados${depth > 1 ? '; com um passo vê-se só as ligações diretas' : ''}.`;
+      graphBox.appendChild(more);
+    }
+    // The legend and notes below the drawing stay inside the frame, even on a phone.
+    stage.style.height = Math.max(300, headH + graphBox.scrollHeight + 12) + 'px';
     focus = { i, depth, graph };
     focusBox.querySelector('.gf-back').addEventListener('click', () => { history.pushState(null, '', location.pathname + location.search); close(true); });
     for (const b of focusBox.querySelectorAll('.gf-depth button')) b.addEventListener('click', () => show(i, +b.dataset.d));
@@ -649,6 +666,7 @@
     focus = null;
     focusBox.hidden = true;
     focusBox.innerHTML = '';
+    stage.style.height = '';
     side.hidden = true;
     canvas.classList.remove('away');
     document.title = 'Ligações';
