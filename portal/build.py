@@ -669,6 +669,16 @@ def article_page(c: Corpus, article: dict, prev: dict | None, nxt: dict | None) 
         by = f" · {e(act_name(maker['amending_title']))}" if maker else ""
         props.append(("Redação", f"{e(day(article['version_date']))}{by}"))
     rows = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in props)
+    # DRE's consolidated text sometimes already carries a wording that takes effect after the
+    # data's date (CPC 549.º, Decreto-Lei n.º 222/2026, from 10 Jun 2027). Say so above the text:
+    # until then the earlier wording applies, and these data do not have it.
+    if article["version_date"] and maker and (maker["effective_date"] or "") > c.as_of:
+        rows += f'<dt>Efeitos</dt><dd>{chip("a partir de " + day(maker["effective_date"]), "bad")}</dd>'
+        notes_future = (f'<aside class="note future"><p><b>Esta redação ainda não está em vigor.</b> O DRE já a publica como texto '
+                        f'consolidado, mas a alteração do {e(act_name(maker["amending_title"]))} só produz efeitos a '
+                        f'{e(day(maker["effective_date"]))}. Até lá vigora a redação anterior, que estes dados não incluem.</p></aside>')
+    else:
+        notes_future = ""
 
     notes = "".join(defect_note(c, d, base) for d in c.defects.get(article["id"], []))
 
@@ -760,6 +770,7 @@ def article_page(c: Corpus, article: dict, prev: dict | None, nxt: dict | None) 
   {f'<p class="epi">{e(epigrafe)}</p>' if epigrafe else ""}
   <dl class="props">{rows}</dl>
   {features.render(features.ARTICLE["head"], c, article, base)}
+  {notes_future}
   {notes}
   <div class="law{' gone' if article['status'] == 'revoked' else ''}">
 {render_text(c, article, base)}

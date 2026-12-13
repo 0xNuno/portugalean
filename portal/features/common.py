@@ -69,6 +69,6 @@ class Acts:
 
 def acts(c) -> Acts:
     """One index per corpus, kept on the corpus (an id()-keyed cache can outlive it in tests)."""
-    if not hasattr(c, "_acts_index"):
-        c._acts_index = Acts(c.catalog)
-    return c._acts_index
+    if not hasattr(c, "_catalog_lookup"):
+        c._catalog_lookup = Acts(c.catalog)
+    return c._catalog_lookup

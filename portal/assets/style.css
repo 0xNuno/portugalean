@@ -196,3 +196,4 @@ details.ai summary { cursor: pointer; }
 #review button.hide { background: var(--ink); color: #fff; }
 #review button.kept { background: #fbf0d9; color: #8a5a00; }
 .ferr{color:var(--bad,#b3261e);font-size:14px;margin:8px 0 0}
+.note.future { background: var(--bad-bg); }

@@ -122,8 +122,8 @@ def wording(c, article_id: str) -> str:
     if article["status"] != "in_force" or not article["version_date"]:
         return ""
     maker = next((a for a in c.amendments.get(article_id, []) if core.published(a["amending_title"]) == article["version_date"]), None)
-    if not maker:
-        return ""
+    if not maker or (maker["effective_date"] or "") > c.as_of:
+        return ""  # a wording that takes effect later is not "the wording" of today
     name = core.act_name(maker["amending_title"]).strip()
     if not re.match(r"^[A-ZÀ-Ý][\w\s-]* n\.º \S+$", name):
         return ""
