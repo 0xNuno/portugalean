@@ -28,6 +28,27 @@ The pages workflow does the same on every push and publishes the portal under `/
 Nothing on the pages is typed by hand except the copy. No language model is used to build
 them; the only model anywhere is the optional one behind the question box.
 
+## Features
+
+### Acts and chains (`features/acts.py`)
+
+- `lei/diplomas.html`: every act in DRE's catalog of consolidated acts, searched in the
+  browser by number (`dl 262/86`) or words, filtered by kind. The list is
+  `data/diplomas.json.gz` (about 0.3 MB), read only by that page and unpacked by the browser.
+- `lei/diplomas/<tipo>-<key>.html`: a page per act the codes cite, with every citing article.
+- `lei/revogados.html`: the whole-corpus report's acts repealed and still cited, and the
+  repeals published that take effect later.
+- On article pages, "Outros diplomas citados" (each act the article cites outside the nine
+  codes, with its state) and "Normas citadas que deixaram de vigorar" (the act that repealed
+  a cited provision, the date of effect, and that act's state).
+
+An act is matched by the number the text gives, or by a name equal to the catalog's name of
+exactly one act (accents, pre-1990 spelling, hyphens and function words aside). A name that
+several acts carry lists them all; a name that matches none is not linked; a name whose act
+is younger than the citing wording is flagged. The state comes from the catalog and from
+`reports/<as-of>-all/report.json.gz` (articles in force per act); the text of acts outside
+the codes is not loaded yet, and the pages say what that leaves unknown.
+
 ## Asking questions
 
 Three ways, from free to paid:
