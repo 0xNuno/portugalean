@@ -273,6 +273,18 @@ class Site(unittest.TestCase):
         self.assertIn("Lei n.º 6/2006", lines[3])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_acts_named_without_an_article_are_rows_once(self):
+        # A lawyer's review: "e do Decreto-Lei n.º 160/2006" and "o Decreto-Lei n.º 321-B/90" were
+        # left out of the report; "(Lei n.º 6/2006)" after "NRAU" restates the cited act.
+        clause = ("Aplica-se o artigo 9.º do NRAU (Lei n.º 6/2006) e o Decreto-Lei n.º 160/2006. "
+                  "Subsidiariamente, o Decreto-Lei n.º 321-B/90, de 15 de outubro.")
+        out = self.node(f"""
+        const A = P.aliasTable(JSON.parse(readFileSync({json.dumps(str(self.out / 'data/codes.json'))}, 'utf8')));
+        console.log(JSON.stringify(P.find({json.dumps(clause)}, A, null, true).map((c) => (c.bare ? 'bare:' : 'art:') + c.other.name)));
+        """)
+        self.assertEqual(out, ["art:NRAU", "bare:Decreto-Lei n.º 160/2006", "bare:Decreto-Lei n.º 321-B/90, de 15 de outubro"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_other_acts_and_earlier_codes_are_rows_not_dropped(self):
         # A lease clause: NRAU, two decree-laws (one DRE does not consolidate), an earlier code.
         clause = ("Nos termos do artigo 9.º do NRAU e do artigo 2.º do Decreto-Lei n.º 160/2006, de 8 de agosto, aplica-se o artigo 1083.º do CCiv. "

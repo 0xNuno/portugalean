@@ -203,6 +203,8 @@
   // A document's own parts are not acts: "do presente contrato", "da cláusula 3.ª", "do anexo".
   const OWN_PART = /^(?:presente|contrato|acordo|clausula|anexo|tabela|lista)(?![a-z])/;
 
+  const BARE_ACT = /(^|[^\p{L}\d-])(?=(?:decreto[\s-]+lei|d\.?\s?-?l\.?|decreto\s+regulamentar|lei\s+org[aâ]nica|lei|portaria)\s*(?:n\.?\s*[º°o]\s*)?\d{1,4}(?:-[A-Z])?\/\d{2,4})/giu;
+
   function actName(text, at) {
     const head = text.slice(at, at + 140);
     const num = head.match(NUMBERED);
@@ -276,6 +278,7 @@
   function find(raw, aliases, fallback, all = false) {
     const text = raw.replace(/­/g, '').replace(/[   ]/g, ' ');
     const found = [];
+    const spans = []; // where each article citation, with its act, sits in the text
     let lastNamed = null;
     for (const m of text.matchAll(ARTICLE)) {
       if (NOT_ARTICLE.test(text.slice(m.index + m[0].length))) continue;
@@ -328,6 +331,20 @@
             found.push(c);
           }
         }
+      }
+      spans.push([start, act ? act.end : end]);
+    }
+    // An act named without an article ("e do Decreto-Lei n.º 160/2006", "o Decreto-Lei n.º
+    // 321-B/90"): a row too, so a revoked act a contract relies on is not left out of the report.
+    if (all) {
+      const own = new Set(Object.values(codes || {}).map((c) => String(c.id || '').replace(/^pt\/[^/]+\//, '')));
+      for (const m of text.matchAll(BARE_ACT)) {
+        const at = m.index + m[1].length;
+        // Inside a citation, or restating its act right after it: "artigo 9.º do NRAU (Lei n.º 6/2006)".
+        if (spans.some(([a, b]) => (at >= a && at < b) || (at >= b && /^[\s(]*$/.test(text.slice(b, at))))) continue;
+        const named = actName(text, at);
+        if (!named.tipo || own.has(named.num.toLowerCase())) continue; // a code's own act is the code
+        found.push({ quote: named.name, slug: null, named: true, key: '', numero: null, alinea: null, other: named, bare: true });
       }
     }
     return found;
@@ -382,7 +399,7 @@
     };
   }
 
-  const labelOf = (c) => `Art. ${c.key.replace('-', '.º-')}${c.key.includes('-') ? '' : '.º'}` + (c.numero ? `, n.º ${c.numero}` : '') + (c.alinea ? `, alínea ${c.alinea})` : '');
+  const labelOf = (c) => !c.key ? 'Diploma' : `Art. ${c.key.replace('-', '.º-')}${c.key.includes('-') ? '' : '.º'}` + (c.numero ? `, n.º ${c.numero}` : '') + (c.alinea ? `, alínea ${c.alinea})` : '');
 
   function judge(c, data, docDate, dataDate = asOf) {
     const label = labelOf(c);
