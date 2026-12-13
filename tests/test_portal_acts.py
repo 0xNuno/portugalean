@@ -34,6 +34,12 @@ CATALOG = [
     ("decreto-lei", "1991-34472875", "442/91", 1991, "Código do Procedimento Administrativo - CPA", "Decreto-Lei n.º 442/91", "1991-11-15"),
     ("decreto-lei", "2015-105602322", "4/2015", 2015, "Código do Procedimento Administrativo - CPA", "Decreto-Lei n.º 4/2015", "2015-01-07"),
     ("decreto-lei", "1976-900000001", "195-A/76", 1976, 'Regime <b>"teste"</b> & outro', "Decreto-Lei n.º 195-A/76", "1976-03-16"),
+    # DRE's catalog lists Decreto Regulamentar n.º 31/83 twice.
+    ("decreto-regulamentar", "1983-202345754", "31/83", 1983, "Estatuto do Técnico Responsável por Instalações Eléctricas de Serviço Particular", "Decreto Regulamentar n.º 31/83", "1983-04-18"),
+    ("decreto-regulamentar", "1983-202402835", "31/83", 1983, "Aprova o Estatuto do Técnico Responsável por Instalações Eléctricas de Serviço Particular", "Decreto Regulamentar n.º 31/83", "1983-04-18"),
+    # The NRAU, which datasets/subjects/arrendamento-urbano.json names; the codes in the fixture do not cite it.
+    ("lei", "2006-34578375", "6/2006", 2006, "Novo Regime do Arrendamento Urbano - NRAU", "Lei n.º 6/2006", "2006-02-27"),
+    ("lei", "2018-115932900", "49/2018", 2018, "Regime jurídico do maior acompanhado", "Lei n.º 49/2018", "2018-08-14"),
 ]
 LINK = re.compile(r'href="([^"#]+)(?:#([^"]+))?"')
 
@@ -102,6 +108,31 @@ class Acts(unittest.TestCase):
         found = self.ix.resolve(ref)
         self.assertEqual(found["kind"], "several")
         self.assertEqual([r["numero"] for r in found["rows"]], ["442/91", "4/2015"])
+
+    def test_a_number_several_catalog_rows_carry_is_not_picked(self):
+        ref = {"target_instrument_text": "Decreto Regulamentar n.º 31/83, de 18 de abril", "note": "act not in the corpus; DRE consolidates it as decreto-regulamentar/1983-202345754"}
+        found = self.ix.resolve(ref)
+        self.assertEqual((found["kind"], found["how"]), ("several", "number"))
+        self.assertEqual(sorted(r["key"] for r in found["rows"]), ["1983-202345754", "1983-202402835"])
+        self.assertEqual(len(self.ix.find_all("Decreto Regulamentar n.º 31/83")), 2)
+
+    def test_an_act_a_subject_names_gets_a_page(self):
+        subjects = [s for s in A.subject_files() if any(a.get("key") == "2006-34578375" for a in s.get("acts", []))]
+        if not subjects:
+            self.skipTest("no subject file names the NRAU")
+        text = self.page("diplomas/lei-2006-34578375.html")
+        self.assertIn("Lei n.º 6/2006", text)
+        self.assertIn("Não é citado nos códigos deste portal.", text)
+        self.assertIn(f'href="../materias/{subjects[0]["slug"]}.html"', text)
+        self.assertIn("https://diariodarepublica.pt/dr/legislacao-consolidada/lei/2006-34578375", text)
+        rows = {r[1]: r for r in json.loads(gzip.decompress((self.out / "data/diplomas.json.gz").read_bytes()))["rows"]}
+        self.assertEqual(rows["2006-34578375"][6] & A.HAS_PAGE, A.HAS_PAGE)
+        self.assertEqual(rows["1966-34509075"][6] & A.HAS_PAGE, 0)  # the Código Civil has its own pages
+
+    def test_an_act_page_lists_what_the_act_changed_in_the_codes(self):
+        # The fixture's notes: Lei n.º 49/2018 amended CC art. 2192.º.
+        changed = [pid for pid, _ in self.ix.changed[("lei", "2018-115932900")]]
+        self.assertIn("pt/dec-lei/47344/1966#b1/art-2192", changed)
 
     def test_a_wording_older_than_the_act_found_by_name_cannot_mean_it(self):
         found = {"how": "name", "rows": [{"data_publicacao": "2013-09-03"}]}
@@ -192,14 +223,17 @@ class Acts(unittest.TestCase):
         globalThis.location = {{ search: '' }};
         (0, eval)(readFileSync({json.dumps(str(PORTAL / 'assets/acts.js'))}, 'utf8'));
         const {{ parse, fullNumber }} = window.portalActs;
-        console.log(JSON.stringify([parse('DL 262/86'), parse('lei n.º 7/2009'), parse('sociedades comerciais'), parse('nome do regime'), fullNumber('16/2012/a'), fullNumber('47344')]));
+        console.log(JSON.stringify([parse('DL 262/86'), parse('lei n.º 7/2009'), parse('sociedades comerciais'), parse('nome do regime'), fullNumber('16/2012/a'), fullNumber('47344'), parse('art. 9 NRAU'), parse('artigo 1083.º, n.º 2, do DL 160/2006')]));
         """
         out = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out[0], {"num": "262/1986", "kind": "decreto-lei", "words": []})
         self.assertEqual(out[1], {"num": "7/2009", "kind": "lei", "words": []})
         self.assertEqual(out[2], {"num": None, "kind": None, "words": ["sociedades", "comerciais"]})
         self.assertEqual(out[3]["words"], ["nome", "regime"])
-        self.assertEqual(out[4:], ["16/2012/a", "47344"])
+        self.assertEqual(out[4:6], ["16/2012/a", "47344"])
+        # What the top bar and the palette send: the article is set aside.
+        self.assertEqual(out[6], {"num": None, "kind": None, "words": ["nrau"]})
+        self.assertEqual(out[7], {"num": "160/2006", "kind": "decreto-lei", "words": []})
 
 
 if __name__ == "__main__":

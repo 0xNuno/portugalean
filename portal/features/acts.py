@@ -2,7 +2,8 @@
 
 - `diplomas.html`: every act of DRE's catalog of consolidated acts, searchable in the browser
   from one compressed file that only that page loads.
-- `diplomas/<tipo>-<key>.html`: a page per act the codes cite, with every citing article.
+- `diplomas/<tipo>-<key>.html`: a page per act the codes cite or a subject (Matérias) names,
+  with every citing article, what it changed in the codes, and the subjects that list it.
 - `revogados.html`: the acts the whole-corpus report finds repealed and still cited, and the
   repeals already published that take effect later.
 - On each article page: the other acts it cites and the state the data gives them, and, for
@@ -30,7 +31,7 @@ from urllib.parse import quote
 
 import build as core
 import features as F
-from features.common import KINDS, NAMED, Acts, acts, fold, full_year
+from features.common import Acts, acts, fold, full_year
 
 EXTERNAL = ("external_named", "not_ingested", "historical")
 CONSOLIDATED = "https://diariodarepublica.pt/dr/legislacao-consolidada/"
@@ -48,7 +49,7 @@ STOP = {"o", "a", "os", "as", "de", "do", "da", "dos", "das", "e", "em", "no", "
 ACRONYM = re.compile(r"^[A-Z][A-Za-z]{1,7}$")
 
 # Flags in data/diplomas.json.gz (bits), read by assets/acts.js.
-REPEALED_CITED, NONE_IN_FORCE, PENDING, IN_PORTAL, FULL_TITLE = 1, 2, 4, 8, 16
+REPEALED_CITED, NONE_IN_FORCE, PENDING, IN_PORTAL, FULL_TITLE, HAS_PAGE = 1, 2, 4, 8, 16, 32
 
 F.nav("diplomas.html", "Diplomas", order=30)
 F.tool("diplomas.html", "Diplomas", "Os atos que o DRE consolida: procurar por número ou palavras, ver quais os códigos citam", 30)
@@ -135,13 +136,33 @@ class Index:
         self.portal = {(i["dre_tipo"], i["dre_key"]): i["slug"] for i in c.instruments.values()}
         self.ingested = set(c.instruments)
 
-        # features.common.Acts keys the catalog by its number as written, and the catalog
-        # writes years before 2000 with two digits ('262/86') while find() asks with four:
-        # every act before 2000 would be missed. Keyed here by the four-digit form too.
-        self.by_number = {}
+        # features.common.Acts keeps one row per number; the catalog has a few numbers twice
+        # (Decreto Regulamentar n.º 31/83 has two rows), and picking one would be a guess.
+        self.numbered: dict[tuple[str, str], list[dict]] = defaultdict(list)
         for row in self.rows.values():
             if row.get("numero"):
-                self.by_number.setdefault((row["tipo"], full_year(row["numero"]).lower()), row)
+                self.numbered[(row["tipo"], full_year(row["numero"]).lower())].append(row)
+        # Acts the subject pages (Matérias) name get a page here too, cited by the codes or not.
+        self.subjects: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        for subject in subject_files():
+            for group in ("acts", "related_by_title"):
+                for entry in subject.get(group) or []:
+                    tk = (entry.get("tipo"), entry.get("key"))
+                    if tk in self.by_tk and not any(s["slug"] == subject.get("slug") for s in self.subjects[tk]):
+                        self.subjects[tk].append({"slug": subject.get("slug"), "title": subject.get("title"), "role": entry.get("role"), "related": group == "related_by_title"})
+
+        # What each act changed in the codes, from DRE's amendment notes: one lookup per title.
+        self.changed: dict[tuple[str, str], list[tuple[str, dict]]] = defaultdict(list)
+        found: dict[str, list[dict]] = {}
+        for provision_id, notes in c.amendments.items():
+            if not c.article_of(provision_id):
+                continue  # a note on a chapter or on the whole code has no page to link to
+            for a in notes:
+                title = core.act_name(a["amending_title"])
+                if title not in found:
+                    found[title] = self.find_all(title)
+                if len(found[title]) == 1:
+                    self.changed[(found[title][0]["tipo"], found[title][0]["key"])].append((provision_id, a))
 
         names: dict[str, list[dict]] = defaultdict(list)
         acronyms: dict[str, list[dict]] = defaultdict(list)
@@ -191,13 +212,14 @@ class Index:
         text = (ref["target_instrument_text"] or "").strip()
         note = ref["note"] or ""
         how = None
+        numbered = self.find_all(text)
+        if len(numbered) > 1:
+            return {"ident": "s:" + numbered[0]["tipo"] + "/" + numbered[0]["numero"], "text": re.split(r",\s*de\s", text)[0].strip(), "rows": numbered, "how": "number", "kind": "several"}
         m = PIPELINE_KEY.search(note)
         row = self.by_tk.get((m.group(1), m.group(2))) if m else None
-        if row:
-            how = "number"
-        if not row and text:
-            row = self.find(text)
-            how = "number" if row else None
+        if not row and numbered:
+            row = numbered[0]
+        how = "number" if row else None
         # Without a target text, the words the resolver could not place ("the article belongs
         # to 'lei geral tributária'") are tried as a name, and dropped unless one act carries it:
         # they are often half a sentence ("lei geral tributária e segue os termos do artigo 90").
@@ -230,16 +252,18 @@ class Index:
             return {"ident": "s:" + name_key(text), "text": text, "rows": rows, "how": how, "kind": "several"}
         return {"ident": "u:" + name_key(text), "text": text, "rows": [], "how": None, "kind": "unknown"}
 
-    def find(self, text: str | None) -> dict | None:
-        """The catalog row for the first act named in `text`, by kind and number."""
+    def find_all(self, text: str | None) -> list[dict]:
+        """Every catalog row with the kind and number of the first act named in `text`."""
         row = acts(self.c).find(text)
-        if row or not text:
-            return row
-        m = NAMED.search(text)
-        if not m:
-            return None
-        tipo = next(t for k, t in KINDS if re.fullmatch(k, fold(m.group("kind")), re.I))
-        return self.by_number.get((tipo, full_year(m.group("num")).lower()))
+        if not row:
+            return []
+        rows = self.numbered.get((row["tipo"], full_year(row["numero"]).lower()), [row])
+        return sorted(rows, key=lambda r: (r.get("data_publicacao") or "", r["key"]))
+
+    def has_page(self, row: dict) -> bool:
+        """An act page is written for acts the codes cite and acts a subject names."""
+        tk = (row["tipo"], row["key"])
+        return tk not in self.portal and (bool(self.cited_articles(row)) or tk in self.subjects)
 
     @staticmethod
     def predates(found: dict, article: dict) -> bool:
@@ -262,6 +286,18 @@ class Index:
 
     def cited_articles(self, row: dict) -> int:
         return len({r["source_article_id"] for r in self.citing.get((row["tipo"], row["key"]), [])})
+
+
+def subject_files() -> list[dict]:
+    """The subject files of Matérias, read as plain JSON; none when the folder is absent."""
+    folder = core.ROOT / "datasets" / "subjects"
+    out = []
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            out.append(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue  # a broken file is the subject feature's to report, not this page's
+    return out
 
 
 def index(c) -> Index:
@@ -312,7 +348,7 @@ def act_href(ix: Index, row: dict, base: str) -> str:
     slug = ix.portal.get((row["tipo"], row["key"]))
     if slug:
         return f"{base}{slug}/index.html"
-    if ix.cited_articles(row):
+    if ix.has_page(row):
         return f"{base}diplomas/{quote(page_name(row))}"
     return act_url(row)
 
@@ -386,7 +422,8 @@ def other_acts(c, ix: Index, article: dict, base: str) -> str:
         elif en["kind"] == "several":
             head = f'<div class="act-h"><b>{core.e(en["text"])}</b></div>'
             options = "".join(f"<li>{act_link(ix, r, base)} {state_html(ix, r, base)}{dre_after(ix, r, base)}</li>" for r in en["rows"])
-            status = f'<p class="meta">{len(en["rows"])} diplomas do catálogo do DRE têm este nome. O texto não diz qual; não escolhemos.</p><ul class="act-alts">{options}</ul>'
+            what = "número" if en["how"] == "number" else "nome"
+            status = f'<div class="act-s">{chip(f"vários atos com este {what}", "warn")}</div><p class="meta">{len(en["rows"])} diplomas do catálogo do DRE têm este {what}. O texto não diz qual; não escolhemos.</p><ul class="act-alts">{options}</ul>'
             how = ""
         elif en["kind"] == "unconsolidated":
             head = f'<div class="act-h"><b>{core.e(en["text"])}</b></div>'
@@ -417,10 +454,15 @@ def amending_act(c, ix: Index, a: dict, base: str) -> tuple[str, str]:
     """The act named in an amendment note, and a line on its state: its catalog entry when
     DRE consolidates it, else its text as published."""
     name = core.act_name(a["amending_title"]) or "diploma não indicado"
-    row = ix.find(name)
-    if row:
+    rows = ix.find_all(name)
+    if len(rows) == 1:
+        row = rows[0]
         return act_link(ix, row, base), f'<div class="act-s">{state_html(ix, row, base)}{dre_after(ix, row, base)}</div>'
     published = core.web(a["amending_url"])
+    if rows:
+        link = f'<a class="act-name" href="{core.e(published)}" rel="noopener">{core.e(name)}</a>' if published else core.e(name)
+        options = " · ".join(act_link(ix, r, base) for r in rows)
+        return link, f'<div class="act-s">{chip("vários atos com este número", "warn")} <span class="meta">no catálogo do DRE: {options}</span></div>'
     if published:
         link = f'<a class="act-name" href="{core.e(published)}" rel="noopener">{core.e(name)}</a>'
         return link, f'<div class="act-s">{chip("não consolidado no DRE", "warn")} <span class="meta">a ligação abre o diploma como foi publicado</span></div>'
@@ -522,6 +564,7 @@ def write_data(c, ix: Index, out) -> tuple[list, dict]:
         flags |= NONE_IN_FORCE if st["articles"] and st["in_force"] == 0 else 0
         flags |= PENDING if st["pending"] else 0
         flags |= IN_PORTAL if st["portal"] else 0
+        flags |= HAS_PAGE if ix.has_page(row) else 0
         title = act_title(row)
         prefix = names[row["tipo"]] + " n.º "
         if title.startswith(prefix):
@@ -584,7 +627,9 @@ def diplomas_page(c, ix: Index, tipos: list, names: dict) -> str:
   <p class="meta">Só o catálogo destes diplomas está nos dados (número, título, sumário, endereço) e o relatório sobre o texto de todos eles; o texto, artigo a artigo, ainda não. «Sem artigos em vigor no DRE»: o texto consolidado tem artigos e nenhum em vigor, o que costuma querer dizer que o diploma foi revogado; confirme no DRE.</p>
 </div>"""
     meta = '<meta name="acts-data" content="data/diplomas.json.gz">\n'
-    return core.frame("Diplomas", body, "", here="diplomas.html", meta=meta, kind="diplomas")
+    # The top bar's article finder also reads ?q= (assets/app.js) and would open its own
+    # list over this page's search; here the page's own box takes the query.
+    return core.frame("Diplomas", body, "", here="diplomas.html", meta=meta, search=False, kind="diplomas")
 
 
 def act_page(c, ix: Index, row: dict) -> str:
@@ -614,18 +659,43 @@ def act_page(c, ix: Index, row: dict) -> str:
         props.append(("ELI", f'<a class="dre" href="{core.e(eli)}" rel="noopener">{core.e(eli)}</a>'))
     rows = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in props)
     articles = len({r["source_article_id"] for r in refs})
+    cited = f"Citado em {core.count(articles)} {'artigo' if articles == 1 else 'artigos'} dos códigos deste portal." if articles else "Não é citado nos códigos deste portal."
+    subjects = ix.subjects.get((row["tipo"], row["key"]), [])
+    subj = ""
+    if subjects:
+        lis = "".join(
+            f'<li><a href="{base}materias/{quote(str(m["slug"]))}.html">{core.e(m["title"])}</a>'
+            f' <span class="meta">{"possivelmente relacionado (por título)" if m["related"] else core.e(m["role"] or "")}</span></li>'
+            for m in subjects
+        )
+        subj = f'<section><h2>Matérias <span class="n">{len(subjects)}</span></h2><ul class="plain">{lis}</ul><p class="meta">Listas iniciais geradas automaticamente, por rever por juristas.</p></section>'
+    changed = ix.changed.get((row["tipo"], row["key"]), [])
+    chg = ""
+    if changed:
+        seen, lis = set(), []
+        for pid, a in sorted(changed, key=lambda x: (c.provisions[x[0]]["instrument_id"], c.provisions[x[0]]["ord"])):
+            if pid in seen or pid not in c.provisions:
+                continue
+            seen.add(pid)
+            effect = f' <span class="meta">efeitos a {core.e(core.day(a["effective_date"]))}</span>' if a["effective_date"] else ""
+            lis.append(f'<li><a href="{c.url(pid, base)}">{core.e(c.label(pid))}</a> · {core.e(a["action"])}{effect}</li>')
+        shown = "".join(lis[:40]) + (f'<li class="more"><details><summary>mais {len(lis) - 40}</summary><ul class="plain">{"".join(lis[40:])}</ul></details></li>' if len(lis) > 40 else "")
+        chg = f'<section><h2>O que alterou nos códigos <span class="n">{len(lis)}</span></h2><p class="meta">Das notas de alteração do DRE aos artigos dos códigos deste portal.</p><ul class="plain">{shown}</ul></section>'
+    unknown = "o artigo citado" if articles else "o que diz"
     body = f"""<article class="read act-page">
   <p class="trail"><a href="../diplomas.html">Diplomas</a></p>
   <h1>{core.e(act_title(row))}</h1>
   <p class="epi">{core.e(row.get("designacao") or "")}</p>
   <dl class="props">{rows}</dl>
-  <p>Citado em {core.count(articles)} {"artigo" if articles == 1 else "artigos"} dos códigos deste portal.</p>
+  <p>{cited}</p>
   {how}
   {"".join(blocks)}
+  {chg}
+  {subj}
   <section class="plainbox"><h2>O que estes dados ainda não têm</h2>
-  <p>O texto deste diploma ainda não está nos dados: não se vê aqui o artigo citado, se foi alterado ou revogado, nem por que diploma. O estado acima vem do catálogo do DRE e do relatório sobre o texto de todos os diplomas consolidados. Quando o texto for carregado, esta página mostra os artigos citados e a cadeia de revogações.</p></section>
+  <p>O texto deste diploma ainda não está nos dados: não se vê aqui {unknown}, se foi alterado ou revogado, nem por que diploma. O estado acima vem do catálogo do DRE e do relatório sobre o texto de todos os diplomas consolidados. Quando o texto for carregado, esta página mostra os artigos do diploma e a cadeia de revogações.</p></section>
 </article>"""
-    return core.frame(act_title(row), body, base, kind="act")
+    return core.frame(act_title(row), body, base, here="diplomas.html", kind="act")
 
 
 def revogados_page(c, ix: Index) -> str:
@@ -682,7 +752,7 @@ def write(c, out) -> None:
     (out / "revogados.html").write_text(revogados_page(c, ix), encoding="utf-8")
     folder = out / "diplomas"
     folder.mkdir(exist_ok=True)
-    for tk in ix.citing:
+    for tk in sorted(set(ix.citing) | set(ix.subjects)):
         row = ix.by_tk.get(tk)
-        if row and not ix.portal.get(tk):
+        if row and ix.has_page(row):
             (folder / page_name(row)).write_text(act_page(c, ix, row), encoding="utf-8")

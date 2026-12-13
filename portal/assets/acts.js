@@ -21,7 +21,7 @@
   const day = (d) => (d && d.length === 8 ? `${+d.slice(6)} ${MONTHS[+d.slice(4, 6) - 1]} ${d.slice(0, 4)}` : '');
   const count = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   // Bits of the flags field, as written by write_data in acts.py.
-  const REPEALED_CITED = 1, NONE_IN_FORCE = 2, PENDING = 4, IN_PORTAL = 8, FULL_TITLE = 16;
+  const REPEALED_CITED = 1, NONE_IN_FORCE = 2, PENDING = 4, IN_PORTAL = 8, FULL_TITLE = 16, HAS_PAGE = 32;
   const STOP = new Set(['o', 'a', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'no', 'na', 'nos', 'nas', 'ao', 'aos', 'n', 'nº']);
 
   // '262/86' -> '262/1986', as features/common.py full_year does: the catalog mixes both.
@@ -58,12 +58,14 @@
       data = { rows, dre: raw.dre };
       return data;
     })();
+    // A failed load is forgotten, so that the next keystroke tries again.
+    loading.catch(() => { loading = null; });
     return loading;
   }
 
   function href(r) {
     if (r.slug) return `${base}${r.slug}/index.html`;
-    if (r.n) return `${base}diplomas/${encodeURIComponent(r.tipo + '-' + r.key + '.html')}`;
+    if (r.f & HAS_PAGE) return `${base}diplomas/${encodeURIComponent(r.tipo + '-' + r.key + '.html')}`;
     return data.dre + r.tipo + '/' + r.key;
   }
 
@@ -82,7 +84,12 @@
 
   // Words of the query, and the act number in it if any ("dl 262/86", "lei 7/2009").
   function parse(q) {
-    const s = fold(q).replace(/\bn\.?\s*[º°]\s*/g, ' ');
+    // "art. 9 NRAU", "artigo 1083.º, n.º 2, do DL 160/2006": the article is not part of the
+    // act's name or number, so it is set aside (the top bar and the palette send such queries).
+    const s = fold(q)
+      .replace(/\bart(?:igo)?s?\.?\s*\d+(?:\s*\.?\s*[º°o])?(?:\s*-\s*[a-z](?![a-z]))?/g, ' ')
+      .replace(/\bn\.?\s*[º°]\s*(?:\d+(?![\d/-]))?/g, ' ')
+      .replace(/\balinea\s+[a-z]\)/g, ' ');
     const m = s.match(/(\d{1,5}(?:-[a-z]{1,2})?)\s*\/\s*(\d{2,4})(?:\s*\/\s*([am]))?(?![\d])/);
     let num = null, kind = null, rest = s;
     if (m) {
@@ -170,8 +177,13 @@
     const firstNew = items[Math.max(0, shown - PAGE)];
     if (firstNew) { const a = firstNew.querySelector('a'); if (a) a.focus(); }
   });
-  const q = new URLSearchParams(location.search).get('q');
-  if (q) { input.value = q; run(); }
+  // diplomas.html?q=DL 160/2006&tipo=decreto-lei: the top bar and the palette link here.
+  const params = new URLSearchParams(location.search);
+  const q = params.get('q');
+  const tipo = params.get('tipo');
+  if (tipo && [...kindSel.options].some((o) => o.value === tipo)) kindSel.value = tipo;
+  if (q) input.value = q;
+  if (q || kindSel.value) run();
 
   window.portalActs = { parse, fullNumber };
 })();
