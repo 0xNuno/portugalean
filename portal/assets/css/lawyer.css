@@ -58,3 +58,5 @@
   .lw-filter input[type="search"] { min-width: 0; width: 100%; }
   .lw-limits .lw-p { white-space: normal; width: auto; }
 }
+.lw-others { margin-top: 14px; font-size: 14px; }
+.lw-others summary { cursor: pointer; color: var(--link); margin-bottom: 10px; }

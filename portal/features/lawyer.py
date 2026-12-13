@@ -16,12 +16,14 @@ import re
 import unicodedata
 import uuid
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 
 import build as core
 import features as F
+from features.common import KINDS, NAMED as ACT_NAMED, acts, full_year
 
 F.nav("alteracoes.html", "Alterações", order=40)
+F.script("lawyer.js", ("changes", "definitions", "limits"))
 F.tool("alteracoes.html", "Alterações", "O que mudou nos códigos no último ano e o que vai mudar; feeds para seguir", 40)
 F.tool("definicoes.html", "Definições", "Os termos que os códigos definem, com o artigo e a frase", 50)
 F.tool("prazos.html", "Prazos", "Os prazos escritos no texto, por código e por unidade", 60)
@@ -114,36 +116,50 @@ PREPS = {"de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "por", 
 # Trabalhadora grávida, a trabalhadora…, Crime: o conjunto…, Documento - a declaração….
 QUOTED = re.compile(r"[«'‘\"“]([^«»'‘’\"“”]{2,90})[»'’\"”]")
 NAMED = re.compile(r"([A-ZÁÉÍÓÚÂÊÔÀÇ][^,:;()«»\d]{1,80}?)\s*(?:,|:|\s[-–—])\s+(?=(?:" + "|".join(sorted(OPENERS)) + r"|sempre que|quando)\b)", re.I)
-TRIGGER = re.compile(r"\b(?:entende-se|entendem-se)\s+por\b|\b(?:considera-se|consideram-se)\s*:|\bdenomina-se\s+", re.I)
+TRIGGER = re.compile(r"\b(?:entende-se|entendem-se)\s+por\b|\b(?:considera-se|consideram-se)\s*:|\bdenomina-se\s+|\bdiz(?:-se|em-se)\s+", re.I)
+# After "diz-se" the term also ends at "quando", "quem", "tudo", "tanto": "A obrigação diz-se
+# natural, quando…" (CC 402.º), "Diz-se coisa tudo aquilo…" (CC 202.º), "Diz-se litigante de
+# má-fé quem…" (CPC 542.º).
+SAYS = OPENERS | {"quando", "quem", "tudo", "tanto"}
+# "Locação é o contrato pelo qual…" (CC 1022.º), "Contrato de trabalho é aquele pelo qual…"
+# (CT 11.º), "A citação é o ato pelo qual…" (CPC 219.º): a whole number or article opening so.
+IS_A = re.compile(r"(?:\d+\s*(?:-|\.)\s*)?(?:(?:A|O|As|Os)\s+)?(?P<t>[A-ZÁÉÍÓÚÂÊÔÀÇa-záéíóúâêôãõç][^,.;:()\d]{1,60}?)\s+é\s+"
+                  r"(?:o\s+(?:contrato|negócio(?:\s+jurídico)?|acto|ato)\b|aquel[ea]\s+(?:pel[oa]\s+qual|em\s+que)\b)")
 MARK = re.compile(r"\s*([a-z]{1,2}|[ivxl]+|\d{1,2})\)\s*")
 WORD = re.compile(r"[^\s,;:.]+")
 
 
-def _inline_term(rest: str) -> tuple[int, int] | None:
+def _inline_term(rest: str, openers: set = OPENERS, at_stop: bool = False, most: int = 6) -> tuple[int, int] | None:
     """(start, end) inside `rest` of the term that `rest` begins with, or None when its end is not
-    plain: the term runs to the first opener word not after a preposition, or to a comma."""
+    plain: the term runs to the first opener word not after a preposition, or to a comma; with
+    at_stop, a short term may also end the sentence ("o negócio diz-se simulado.")."""
     words = list(WORD.finditer(rest))
     for i, w in enumerate(words):
         if i == 0:
-            if w.group(0).lower() in OPENERS:
+            if w.group(0).lower() in openers:
                 return None
             continue
         between = rest[words[i - 1].end():w.start()]
         if "," in between:
             # "por uso diário, o de vinte e quatro horas" ends the term; "motivos de mercado,
             # estruturais ou tecnológicos" goes on, and where it ends is not plain.
-            if w.group(0).lower() not in OPENERS:
+            if w.group(0).lower() not in openers:
                 return None
             end = i
             break
         if re.search(r"[;:.]", between):
+            if at_stop and re.match(r"\s*\.", between) and i <= 3:
+                end = i
+                break
             return None
-        if w.group(0).lower() in OPENERS and words[i - 1].group(0).lower() not in PREPS:
+        if w.group(0).lower() in openers and words[i - 1].group(0).lower() not in PREPS:
             end = i
             break
     else:
-        return None
-    if not 1 <= end <= 6:
+        if not (at_stop and words and len(words) <= 3 and re.match(r"\s*\.", rest[words[-1].end():])):
+            return None
+        end = len(words)
+    if not 1 <= end <= most:
         return None
     return words[0].start(), words[end - 1].end()
 
@@ -178,6 +194,27 @@ def _list_items(text: str, rows: list[tuple[int, int]], first: int):
         yield current
 
 
+def says(text: str, at: int, a: int, b: int, out: list[dict]) -> None:
+    """The term after "diz-se" at `at`, and those the same sentence adds: ", aluguer quando incide
+    sobre coisa móvel" (CC 1023.º), ", e civis as rendas" (CC 212.º)."""
+    stop = re.search(r"\.(?:\s|$)|;", text[at:b])
+    limit = at + stop.end() if stop else b
+    q = QUOTED.match(text, at, b)
+    if q:
+        out.append({"term": q.group(1), "start": q.start(1), "end": q.end(1), "a": a, "b": b, "head": None})
+        return
+    found = _inline_term(text[at:limit], SAYS, at_stop=True, most=5)
+    if not found:
+        return
+    te = at + found[1]
+    out.append({"term": text[at + found[0]:te], "start": at + found[0], "end": te, "a": a, "b": b, "head": None})
+    for more in re.finditer(r",\s+(?:e\s+)?(?=[a-záéíóúâêôãõç]+(?:\s+[a-záéíóúâêôãõç]+){0,2}\s+(?:quando|as?|os?)\s)", text[te:limit]):
+        start = te + more.end()
+        again = _inline_term(text[start:limit], SAYS, most=2)
+        if again and (more.group(0).strip(", ") or re.match(r"[a-záéíóúâêôãõç]+(?:\s+[a-záéíóúâêôãõç]+)?\s+quando\b", text[start:limit])):
+            out.append({"term": text[start + again[0]:start + again[1]], "start": start + again[0], "end": start + again[1], "a": a, "b": b, "head": None})
+
+
 def definitions(text: str) -> list[dict]:
     """Terms the text defines: {term, start, end, a, b, head} where [start, end) is the term,
     [a, b) the defining sentence, and head, for a list, the line that introduces it."""
@@ -187,6 +224,9 @@ def definitions(text: str) -> list[dict]:
     for i, (a, b) in enumerate(rows):
         if re.search(r"<t[dhr]\b", text[a:b], re.I):
             continue
+        g = IS_A.match(text, a, b)
+        if g and len(g.group("t").split()) <= 5:
+            out.append({"term": g.group("t"), "start": g.start("t"), "end": g.end("t"), "a": a, "b": b, "head": None})
         for m in TRIGGER.finditer(text, a, b):
             word = m.group(0).lower()
             rest = text[m.end():b]
@@ -195,6 +235,9 @@ def definitions(text: str) -> list[dict]:
                 t = re.match(r"([^\s,;.][^,;.]*?)\s*(?:[.;]|$|\s+e\s+\w+-se\b)", rest)
                 if t and len(t.group(1).split()) <= 5:
                     out.append({"term": t.group(1), "start": m.end() + t.start(1), "end": m.end() + t.end(1), "a": a, "b": b, "head": None})
+                continue
+            if word.startswith("diz"):
+                says(text, m.end(), a, b, out)
                 continue
             if word.startswith("consider") or re.match(r"\s*:", rest):
                 for ts, te, ia, ib in _list_items(text, rows, i + 1):
@@ -253,6 +296,10 @@ PERIOD = re.compile(
     rf"|anteced[eê]ncia(?:\s+(?:mínima|máxima))?(?:\s+de|,\s+pelo\s+menos,\s+de)\s+(?P<q3>{QTY})\s+{UNIT.replace('unit>', 'u3>').replace('kind>', 'k3>')}"
     rf"|(?:n[oa]s|durante\s+os)\s+(?P<q4>{QTY})\s+{UNIT.replace('unit>', 'u4>').replace('kind>', 'k4>')}\s+(?:seguintes|subsequentes|posteriores|imediatos)"
     rf"|decorrid[oa]s\s+(?:pelo\s+menos\s+|mais\s+de\s+)?(?P<q5>{QTY})\s+{UNIT.replace('unit>', 'u5>').replace('kind>', 'k5>')}"
+    # "O prazo ordinário da prescrição é de vinte anos" (CC 309.º).
+    rf"|prazo(?:\s+[a-záéíóúâêôãõç]+){{1,6}}?\s+é\s+de\s+(?P<q6>{QTY})\s+{UNIT.replace('unit>', 'u6>').replace('kind>', 'k6>')}"
+    # "mora igual ou superior a três meses", "mora superior a oito dias" (CC 1083.º).
+    rf"|mora\s+(?:igual\s+ou\s+)?(?:superior|inferior)\s+a\s+(?P<q7>{QTY})\s+{UNIT.replace('unit>', 'u7>').replace('kind>', 'k7>')}"
     rf"|(?P<cal>até\s+(?:ao\s+(?:final|fim|termo|último\s+dia(?:\s+útil)?)\s+do\s+(?:mês|ano|trimestre)(?:\s+(?:de\s+(?:{MONTH_NAMES})|seguinte|subsequente|imediato|civil))?"
     rf"|ao\s+dia\s+\d{{1,2}}\s+(?:de\s+(?:{MONTH_NAMES})|do\s+(?:mês|\d+\.º\s+mês)(?:\s+(?:seguinte|subsequente|imediato))?)"
     rf"|\d{{1,2}}\s+de\s+(?:{MONTH_NAMES})\b))"
@@ -289,7 +336,7 @@ def time_limits(text: str) -> list[dict]:
             if m.group("cal"):
                 out.append({"start": m.start(), "end": m.end(), "unit": "data", "value": None, "qualifier": ""})
                 continue
-            k = next(i for i in range(1, 6) if m.group(f"q{i}"))
+            k = next(i for i in range(1, 8) if m.group(f"q{i}"))
             unit = UNITS[re.sub(r"(es|s)$", "", fold(m.group(f"u{k}"))) if not fold(m.group(f"u{k}")) == "mes" else "mes"]
             out.append({
                 "start": m.start(), "end": m.end(), "unit": unit,
@@ -312,14 +359,12 @@ def period_label(hit: dict, text: str) -> str:
 
 # ---- the corpus, read once -----------------------------------------------------------------------
 
-_memo: dict[tuple[int, str], object] = {}
-
-
 def memo(c, name: str, fn):
-    key = (id(c), name)
-    if key not in _memo:
-        _memo[key] = fn(c)
-    return _memo[key]
+    """Computed once per corpus and kept on it, so it goes when the corpus goes."""
+    store = c.__dict__.setdefault("_lawyer", {})
+    if name not in store:
+        store[name] = fn(c)
+    return store[name]
 
 
 def in_force(c):
@@ -346,7 +391,92 @@ def link(c, pid: str, base: str) -> str:
     return f"{base}{c.inst(pid)['slug']}/index.html"
 
 
+# ---- words ----------------------------------------------------------------------------------------
+
+# Names of acts and codes that take the feminine article: "da Lei", "à Constituição".
+FEMININE = re.compile(r"^(?:Lei|Portaria|Declaração|Resolução|Retificação|Rectificação|Deliberação|Constituição)\b", re.I)
+CONTRACT = {"de": ("do", "da"), "por": ("pelo", "pela"), "a": ("ao", "à")}
+
+
+def contract(prep: str, name: str) -> str:
+    """'de' + 'Lei n.º 13/2019' -> 'da Lei n.º 13/2019'; 'a' + 'Código Civil' -> 'ao Código Civil'."""
+    return f"{CONTRACT[prep][1 if FEMININE.match(name) else 0]} {name}"
+
+
 # ---- amendments -----------------------------------------------------------------------------------
+
+# Lei n.º 74/98, art. 2.º, n.º 2: an act that fixes no day takes effect on the 5th day after its
+# publication. DRE records no effective date for some amendments; the presumed one is shown as
+# presumed, with the rule, and never as DRE's. Only for acts published under that law and of
+# the kinds it covers: a rectification or a court ruling has rules of its own.
+LEI_74_98 = "1998-11-11"
+PRESUMED_RULE = "5.º dia após a publicação, Lei n.º 74/98, art. 2.º, n.º 2"
+PRESUMABLE = re.compile(r"^(?:Lei|Lei Orgânica|Decreto-Lei|Decreto|Decreto Regulamentar|Portaria)\s+n\.º")
+
+
+def effect(a: dict) -> tuple[str | None, bool]:
+    """(day the amendment takes effect, whether that day is presumed rather than DRE's)."""
+    eff = iso_date(a["effective_date"])
+    if eff:
+        return eff, False
+    pub = core.published(a["amending_title"])
+    if pub and pub >= LEI_74_98 and PRESUMABLE.match(core.act_name(a["amending_title"])) \
+            and a["action"] in ("alterado", "aditado", "revogado", "republicado", "renumerado"):
+        return (date.fromisoformat(pub) + timedelta(days=5)).isoformat(), True
+    return None, False
+
+
+def dates_text(pub: str | None, eff: str | None, presumed: bool) -> list[str]:
+    out = [f"publicado a {core.day(pub)}"] if pub else []
+    if eff and presumed:
+        out.append(f"efeitos presumidos a {core.day(eff)} ({PRESUMED_RULE}; o DRE não indica a data)")
+    elif eff:
+        out.append(f"efeitos a {core.day(eff)}")
+    else:
+        out.append("data de efeitos não indicada no DRE")
+    return out
+
+
+def timeline(c, article: dict, history: list[dict]) -> str:
+    """The article's amendments, newest first, as items of the "Linha do tempo" list. The act that
+    gave the wording shown (published on the "Redação" day) is marked; one that takes effect after
+    the data's date says so, since DRE may already show its wording (CPC 549.º, Decreto-Lei
+    n.º 222/2026, in effect on 10 Jun 2027)."""
+    def newest(a: dict) -> tuple:
+        eff, _ = effect(a)
+        return (core.published(a["amending_title"]) or eff or "", eff or "", -a["seq"])
+
+    items = []
+    for a in sorted(history, key=newest, reverse=True):
+        pub = core.published(a["amending_title"])
+        eff, presumed = effect(a)
+        name = core.act_name(a["amending_title"]) or "ato sem título no DRE"
+        url = core.web(a["amending_url"])
+        act = f'<a href="{core.e(url)}">{core.e(name)}</a>' if url else core.e(name)
+        head = FEMININE.match(name)
+        art = (a["amending_article"] or "").strip()
+        if art:
+            art = art[:1].lower() + art[1:]
+            by = f'{core.e(contract("por", art))} {"da" if head else "do"} {act}'
+        else:
+            by = f'{"pela" if head else "pelo"} {act}'
+        now = bool(pub and pub == article["version_date"])
+        later = bool(eff and eff > c.as_of)
+        when = f"{'presumidos ' if presumed else ''}a {core.day(eff)}" if eff else ""
+        if now and later:
+            flag = core.chip(f"redação mostrada · só produz efeitos {when}", "warn")
+        elif now:
+            flag = core.chip("redação atual", "ok")
+        elif later:
+            flag = core.chip(f"produz efeitos {when}", "warn")
+        else:
+            flag = ""
+        cls = " later" if later else " now" if now else ""
+        items.append(f'<li class="tl-i{cls}"><p class="tl-h"><b>{core.e(ACTION_PT.get(a["action"], a["action"].capitalize()))}</b> {by}{" " + flag if flag else ""}</p>'
+                     f'<p class="tl-d">{core.e(" · ".join(dates_text(pub, eff, presumed)))}</p></li>')
+    return "".join(items)
+
+
 
 def events(c) -> list[dict]:
     """The amendment table grouped by (code, act, day of effect): what one act did to one code."""
@@ -357,13 +487,13 @@ def events(c) -> list[dict]:
         slug = c.inst(pid)["slug"]
         for r in rows:
             pub = core.published(r["amending_title"])
-            eff = iso_date(r["effective_date"])
+            eff, presumed = effect(r)
             when = eff or pub
             if not when:
                 continue
             act = core.act_name(r["amending_title"]) or "Ato sem título no DRE"
             key = (slug, act, when)
-            g = groups.setdefault(key, {"code": slug, "act": act, "published": pub, "effective": eff, "when": when,
+            g = groups.setdefault(key, {"code": slug, "act": act, "published": pub, "effective": eff, "presumed": presumed, "when": when,
                                         "url": core.web(r["amending_url"]), "items": []})
             g["items"].append((pid, r["action"]))
     for g in groups.values():
@@ -398,14 +528,11 @@ def items_html(c, items: list[tuple[str, str]], base: str, cap: int = 24) -> str
 
 def event_row(c, g: dict, base: str, as_of: str) -> str:
     act = f'<a href="{core.e(g["url"])}">{core.e(g["act"])}</a>' if g["url"] else core.e(g["act"])
-    dates = []
-    if g["published"]:
-        dates.append(f"publicado a {core.e(core.day(g['published']))}")
-    dates.append(f"efeitos a {core.e(core.day(g['effective']))}" if g["effective"] else "data de efeitos não indicada no DRE")
+    dates = dates_text(g["published"], g["effective"], g["presumed"])
     name = core.code_name(c.by_slug[g["code"]])
     return f"""<li class="lw-ev" data-row data-code="{core.e(g['code'])}">
   <p class="lw-ev-h"><span class="lw-code">{core.e(g['code'].upper())}</span> {act}</p>
-  <p class="meta">{core.e(name)} · {" · ".join(dates)}</p>
+  <p class="meta">{core.e(name)} · {core.e(" · ".join(dates))}</p>
   <div class="lw-items">{items_html(c, g['items'], base)}</div>
 </li>"""
 
@@ -440,45 +567,26 @@ def act_from_id(instrument_id: str) -> str:
 
 
 def catalog_act(c, instrument_id: str) -> dict | None:
-    """The catalog entry of an act named by its id ('pt/dec-lei/165/2006')."""
-    index = memo(c, "catalog_index", lambda c: {(r.get("acronimo") or "", (r.get("numero") or "").lower()): r for r in c.catalog.values()})
-    parts = instrument_id.split("/")
-    if len(parts) < 4:
+    """The catalog entry of an act named by its id ('pt/dec-lei/278/1987'); the shared index reads
+    the catalog's two-digit years ('278/87') too."""
+    return acts(c).find(act_from_id(instrument_id))
+
+
+def act_key(text: str | None) -> tuple[str, str] | None:
+    """(kind, number with a four-digit year) of the first act named in `text`."""
+    m = ACT_NAMED.search(text or "")
+    if not m:
         return None
-    return index.get((parts[1], f"{parts[2]}/{parts[3]}".lower()))
+    kind = fold(m.group("kind"))
+    tipo = next(t for k, t in KINDS if re.fullmatch(k, kind, re.I))
+    return tipo, full_year(m.group("num")).lower()
 
 
-FILTER_JS = """<script>
-(function () {
-  // Filters rows already on the page; nothing is fetched and nothing leaves the browser.
-  var box = document.getElementById("lw-filter");
-  if (!box) return;
-  box.hidden = false;
-  var q = document.getElementById("lw-q"), code = document.getElementById("lw-code"), unit = document.getElementById("lw-unit"), n = document.getElementById("lw-n");
-  var rows = Array.prototype.slice.call(document.querySelectorAll("[data-row]"));
-  var groups = Array.prototype.slice.call(document.querySelectorAll("[data-group]")).reverse();
-  var fold = function (s) { return s.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase(); };
-  var texts = rows.map(function (r) { return fold(r.textContent); });
-  if (code && location.hash.length > 1) {
-    var h = decodeURIComponent(location.hash.slice(1));
-    if (Array.prototype.some.call(code.options, function (o) { return o.value === h; })) code.value = h;
-  }
-  function run() {
-    var words = q ? fold(q.value).split(/\\s+/).filter(Boolean) : [], shown = 0;
-    rows.forEach(function (r, i) {
-      var ok = (!code || !code.value || r.getAttribute("data-code") === code.value)
-        && (!unit || !unit.value || r.getAttribute("data-unit") === unit.value)
-        && words.every(function (w) { return texts[i].indexOf(w) !== -1; });
-      r.hidden = !ok;
-      if (ok) shown++;
-    });
-    groups.forEach(function (g) { g.hidden = !g.querySelector("[data-row]:not([hidden])"); });
-    if (n) n.textContent = shown === rows.length ? "" : shown + " de " + rows.length;
-  }
-  [q, code, unit].forEach(function (el) { if (el) el.addEventListener("input", run); });
-  run();
-})();
-</script>"""
+def codes_acts(c) -> tuple[set, set]:
+    """Acts the nine codes cite, and acts that amended them, as act_key()s."""
+    cited = {act_key(r.get("target_instrument_text") or r["quote"]) for r in c.refs if r.get("ref_type") == "external"}
+    amended = {act_key(core.act_name(a["amending_title"])) for rows in c.amendments.values() for a in rows}
+    return cited - {None}, amended - {None}
 
 
 def filter_box(c, codes: list[str], units: list[str] | None = None, search: str | None = None) -> str:
@@ -512,31 +620,14 @@ def write_changes(c, out) -> None:
     n_recent = sum(len({p for p, _ in g["items"]}) for g in recent)
     acts_recent = len({g["act"] for g in recent})
 
-    pending = (c.full_report or {}).get("pending_repeals") or []
-    pend_rows = []
-    for p in sorted(pending, key=lambda p: (p.get("takes_effect") or "", p.get("instrument") or "")):
-        row = catalog_act(c, p.get("instrument") or "")
-        name = row["titulo"] if row and row.get("titulo") else act_from_id(p.get("instrument") or "")
-        url = core.web(f"https://diariodarepublica.pt/dr/legislacao-consolidada/{row['tipo']}/{row['key']}") if row else ""
-        title = f'<a href="{core.e(url)}">{core.e(name)}</a>' if url else core.e(name)
-        pend_rows.append(
-            f"<tr><td>{core.e(core.day(p.get('takes_effect')))}</td><td>{title}<span class=\"sub\">{core.e(p.get('name') or '')}</span></td>"
-            f"<td>{plural(int(p.get('references') or 0), 'remissão', 'remissões')} em {plural(int(p.get('citing_articles') or 0), 'artigo', 'artigos')}</td></tr>"
-        )
-    pend_html = ""
-    if pend_rows:
-        pend_html = f"""<section class="lw-sec"><h2>Revogações que ainda não produziram efeitos</h2>
-  <p class="meta">Diplomas revogados com efeitos depois de {core.e(core.day(as_of))} que outros diplomas ainda citam, segundo o relatório sobre todo o corpus consolidado do DRE. Quando a revogação produzir efeitos, essas remissões passam a apontar para normas revogadas.</p>
-  <div class="tbl"><table><thead><tr><th>Efeitos</th><th>Diploma</th><th>Ainda citado</th></tr></thead><tbody>{"".join(pend_rows)}</tbody></table></div>
-</section>"""
-
+    pend_html = pending_html(c, as_of)
     later_html = by_month(c, later, base, as_of) if later else '<p class="meta">Nenhuma alteração com efeitos futuros nos dados.</p>'
     recent_html = by_month(c, recent, base, as_of) if recent else '<p class="meta">Nenhuma alteração nos últimos 12 meses dos dados.</p>'
     feeds = " · ".join(f'<a href="{feed_href(s, base)}">{core.e(s.upper())}</a>' for s in c.slugs)
     body = f"""<div class="read wide lw">
   <h1>Alterações</h1>
   <p class="epi">O que mudou nos códigos entre {core.e(core.day(since))} e {core.e(core.day(as_of))}, e o que já está publicado para mudar.</p>
-  <p class="meta">{core.count(n_recent)} disposições alteradas por {core.count(acts_recent)} diplomas nos últimos 12 meses, pela data em que produzem efeitos (a data de publicação quando o DRE não indica outra). Dados de {core.e(core.day(as_of))}: o que foi publicado depois ainda não está aqui.</p>
+  <p class="meta">{core.count(n_recent)} disposições alteradas por {core.count(acts_recent)} diplomas nos últimos 12 meses, pela data em que produzem efeitos. Quando o DRE não a indica, mostra-se a data presumida ({core.e(PRESUMED_RULE)}), assinalada como tal. Dados de {core.e(core.day(as_of))}: o que foi publicado depois ainda não está aqui.</p>
   {follow_box(c, None, base)}
   {filter_box(c, codes)}
   <section class="lw-sec" data-group><h2>Agendado</h2>
@@ -546,14 +637,45 @@ def write_changes(c, out) -> None:
   {recent_html}</section>
   {pend_html}
   <p class="meta lw-feeds">Feeds por código: {feeds}</p>
-</div>{FILTER_JS}"""
+</div>"""
     meta = f'<link rel="alternate" type="application/atom+xml" title="Alterações aos códigos" href="{feed_href(None, base)}">\n'
     (out / "alteracoes.html").write_text(core.frame("Alterações", body, base, here="alteracoes.html", meta=meta, kind="changes"), encoding="utf-8")
     write_feeds(c, out, groups)
 
 
+def pending_html(c, as_of: str) -> str:
+    """The full report's pending repeals: first those the codes cite or that amended them (a code
+    may then point at a repealed act, or carry its words), the rest folded away."""
+    pending = (c.full_report or {}).get("pending_repeals") or []
+    if not pending:
+        return ""
+    cited, amended = memo(c, "codes_acts", codes_acts)
+    mine, others = [], []
+    for p in sorted(pending, key=lambda p: (p.get("takes_effect") or "", p.get("instrument") or "")):
+        name = act_from_id(p.get("instrument") or "")
+        key = act_key(name)
+        row = catalog_act(c, p.get("instrument") or "")
+        title = core.e(row["titulo"] if row and row.get("titulo") else name)
+        if row:
+            title = f'<a href="{core.e(acts(c).url(row))}">{title}</a>'
+        why = [w for w, on in (("citado pelos códigos", key in cited), ("alterou os códigos", key in amended)) if on]
+        tag = f' {core.chip(" · ".join(why), "warn")}' if why else ""
+        html_row = (f"<tr><td>{core.e(core.day(p.get('takes_effect')))}</td><td>{title}{tag}<span class=\"sub\">{core.e(p.get('name') or '')}</span></td>"
+                    f"<td>{plural(int(p.get('references') or 0), 'remissão', 'remissões')} em {plural(int(p.get('citing_articles') or 0), 'artigo', 'artigos')}</td></tr>")
+        (mine if why else others).append(html_row)
+    head = "<thead><tr><th>Efeitos</th><th>Diploma</th><th>Ainda citado (em todo o corpus)</th></tr></thead>"
+    first = (f'<div class="tbl"><table>{head}<tbody>{"".join(mine)}</tbody></table></div>' if mine
+             else '<p class="meta">Nenhum destes diplomas é citado pelos nove códigos nem os alterou.</p>')
+    rest = (f'<details class="lw-others"><summary>Outros diplomas ({core.count(len(others))}), citados só por atos fora dos nove códigos</summary>'
+            f'<div class="tbl"><table>{head}<tbody>{"".join(others)}</tbody></table></div></details>' if others else "")
+    return f"""<section class="lw-sec"><h2>Revogações que ainda não produziram efeitos</h2>
+  <p class="meta">Diplomas revogados com efeitos depois de {core.e(core.day(as_of))} que outros diplomas ainda citam, segundo o relatório sobre todo o corpus consolidado do DRE. Quando a revogação produzir efeitos, essas remissões passam a apontar para normas revogadas.</p>
+  {first}{rest}
+</section>"""
+
+
 def follow_box(c, slug: str | None, base: str) -> str:
-    what = f"as alterações ao {core.e(core.code_name(c.by_slug[slug]))}" if slug else "as alterações aos códigos"
+    what = f"as alterações {core.e(contract('a', core.code_name(c.by_slug[slug])))}" if slug else "as alterações aos códigos"
     return f"""<p class="lw-follow"><a class="btn" href="{feed_href(slug, base)}" type="application/atom+xml">Seguir</a>
   <span>Feed Atom com {what}. Copie o endereço do botão para um leitor de feeds (RSS/Atom; há-os para o telemóvel, para o browser e em programas de correio): cada alteração aparece lá, sem conta nem e-mail.</span></p>"""
 
@@ -604,12 +726,9 @@ def atom(c, slug: str | None, groups: list[dict]) -> str:
         title = f"{g['code'].upper()} · {g['act']}: {n} {'disposição' if n == 1 else 'disposições'} ({what})"
         items = items_html(c, g["items"], "", cap=10_000)
         items = re.sub(r'href="([^"]+)"', lambda m: f'href="{x(absolute(html.unescape(m.group(1))))}"', items)
-        dates = []
-        if g["published"]:
-            dates.append(f"publicado a {core.day(g['published'])}")
-        dates.append(f"efeitos a {core.day(g['effective'])}" if g["effective"] else "data de efeitos não indicada no DRE")
+        dates = dates_text(g["published"], g["effective"], g["presumed"])
         act = f'<a href="{x(g["url"])}">{x(g["act"])}</a>' if g["url"] else x(g["act"])
-        content = f"<p>{act} · {x(' · '.join(dates))}</p><p>{items}</p>"
+        content = f"<p>{act} · {x(' · '.join(dates))}</p>{items}"
         entry_id = f"urn:uuid:{uuid.uuid5(FEED_NS, '|'.join([g['code'], g['act'], g['when']]))}"
         alt = g["url"] or absolute(f"{g['code']}/index.html")
         entries.append(f"""  <entry>
@@ -625,7 +744,7 @@ def atom(c, slug: str | None, groups: list[dict]) -> str:
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xml:lang="pt-PT">
   <id>{feed_id}</id>
-  <title>{x(f"Alterações a {name}" if slug else "Alterações aos códigos")} · portugalean</title>
+  <title>{x(f"Alterações {contract('a', name)}" if slug else "Alterações aos códigos")} · portugalean</title>
   <subtitle>{x(f"Alterações registadas pelo DRE, as {FEED_ENTRIES} mais recentes por data de publicação. Dados de {core.day(c.as_of)}.")}</subtitle>
   <updated>{stamp(updated)}</updated>
   <author><name>portugalean</name><uri>{x(core.REPO)}</uri></author>
@@ -673,18 +792,21 @@ def write_definitions(c, out) -> None:
     body = f"""<div class="read wide lw">
   <h1>Definições</h1>
   <p class="epi">Os termos que os códigos definem, com o artigo e a frase que os define.</p>
-  <p class="meta">{core.count(len(found))} definições em artigos em vigor, encontradas por regras fixas sobre o texto: «entende-se por», «considera-se:» seguido de uma lista, «denomina-se». As regras preferem deixar uma definição de fora a mostrar uma que não o é, por isso a lista não é completa. O âmbito de cada definição está na frase («para efeitos do presente Código», «deste capítulo»).</p>
+  <p class="meta">{core.count(len(found))} definições em artigos em vigor, encontradas por regras fixas sobre o texto: «entende-se por», «considera-se:» seguido de uma lista, «diz-se», «denomina-se», «X é o contrato pelo qual». As regras preferem deixar uma definição de fora a mostrar uma que não o é, por isso a lista não é completa. O âmbito de cada definição está na frase («para efeitos do presente Código», «deste capítulo»).</p>
   {filter_box(c, codes, search="Procurar um termo")}
   {"".join(sections)}
-</div>{FILTER_JS}"""
+</div>"""
     (out / "definicoes.html").write_text(core.frame("Definições", body, base, kind="definitions"), encoding="utf-8")
 
 
 # ---- time limits pages -------------------------------------------------------------------------------
 
 def all_time_limits(c) -> list[dict]:
+    """The codes' own articles only: an approving decree's transitional rules are not the code's."""
     out = []
     for slug, a in in_force(c):
+        if a["body"] != c.by_slug[slug]["principal_body"]:
+            continue
         text = a["text"] or ""
         for h in time_limits(text):
             out.append(dict(h, code=slug, article=a, unit_id=unit_at(c, a, h["start"]), text=text))
@@ -695,10 +817,11 @@ def notice(c, base: str) -> str:
     """Where the rules for counting a period are; linked when those articles are in the data."""
     def art(pid: str, text: str) -> str:
         return f'<a href="{c.url(pid, base)}">{text}</a>' if pid in c.provisions else text
-    cc = art("pt/dec-lei/47344/1966#b1/art-279", "artigo 279.º do Código Civil")
+    cc = art("pt/dec-lei/47344/1966#b1/art-279", "artigo 279.º")
+    cc296 = art("pt/dec-lei/47344/1966#b1/art-296", "296.º")
     cpc = art("pt/lei/41/2013#b1/art-138", "artigos 138.º e seguintes do Código de Processo Civil")
-    return (f'<p class="lw-notice">A contagem de cada prazo segue as regras gerais ({cc}; no processo, {cpc}), e muitas vezes '
-            "regras próprias do regime. Esta lista não calcula prazos nem é aconselhamento jurídico.</p>")
+    return (f'<p class="lw-notice">A contagem de cada prazo segue as regras gerais ({cc}, aplicável por força do {cc296}, do Código Civil; '
+            f"no processo, {cpc}), e muitas vezes regras próprias do regime. Esta lista não calcula prazos nem é aconselhamento jurídico.</p>")
 
 
 @F.page(order=42)
@@ -722,7 +845,7 @@ def write_time_limits(c, out) -> None:
   <h1>Prazos</h1>
   <p class="epi">Os prazos escritos no texto dos códigos: o período, a frase e o artigo.</p>
   {notice(c, "")}
-  <p class="meta">{core.count(len(found))} prazos em artigos em vigor, encontrados por regras fixas: «no prazo de 30 dias», «dentro de 8 dias», «com a antecedência mínima de», «nos 15 dias seguintes», «decorridos 3 anos», «até ao final do mês de fevereiro». Um prazo escrito de outra forma («o prazo é de…») fica de fora. Escolha um código:</p>
+  <p class="meta">{core.count(len(found))} prazos nos artigos em vigor dos códigos (não nos diplomas que os aprovam), encontrados por regras fixas: «no prazo de 30 dias», «o prazo … é de 20 anos», «dentro de 8 dias», «com a antecedência mínima de», «nos 15 dias seguintes», «decorridos 3 anos», «mora superior a 8 dias», «até ao final do mês de fevereiro». Um prazo escrito de outra forma fica de fora. Escolha um código:</p>
   <div class="tbl"><table class="lw-count"><thead><tr><th>Código</th><th>Total</th>{head_cells}</tr></thead><tbody>{"".join(table_rows)}</tbody></table></div>
 </div>"""
     (out / "prazos.html").write_text(core.frame("Prazos", body, "", kind="limits"), encoding="utf-8")
@@ -749,7 +872,7 @@ def write_code_limits(c, out, slug: str, hits: list[dict]) -> None:
   <p class="meta">{core.count(len(hits))} prazos, pela ordem dos artigos. Outros códigos: {others}</p>
   {filter_box(c, [slug], units=units, search="Procurar nas frases")}
   <div class="tbl"><table class="lw-limits"><thead><tr><th>Período</th><th>Frase e artigo</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>
-</div>{FILTER_JS}"""
+</div>"""
     (out / "prazos" / f"{slug}.html").write_text(core.frame(f"Prazos · {name}", body, base, kind="limits"), encoding="utf-8")
 
 
