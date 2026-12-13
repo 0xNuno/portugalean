@@ -48,7 +48,7 @@ class Acts:
         self.by_number: dict[tuple[str, str], dict] = {}
         for row in catalog.values():
             if row.get("numero"):
-                self.by_number[(row["tipo"], row["numero"].lower())] = row
+                self.by_number[(row["tipo"], full_year(row["numero"]).lower())] = row
 
     def find(self, text: str | None) -> dict | None:
         """The catalog entry for the first act named in `text` ("Decreto-Lei n.º 160/2006", "DL 437/91"), if DRE consolidates it."""
@@ -67,11 +67,8 @@ class Acts:
         return f"https://diariodarepublica.pt/dr/legislacao-consolidada/{row['tipo']}/{row['key']}"
 
 
-_cache: dict[int, Acts] = {}
-
-
 def acts(c) -> Acts:
-    """One index per corpus."""
-    if id(c) not in _cache:
-        _cache[id(c)] = Acts(c.catalog)
-    return _cache[id(c)]
+    """One index per corpus, kept on the corpus (an id()-keyed cache can outlive it in tests)."""
+    if not hasattr(c, "_acts_index"):
+        c._acts_index = Acts(c.catalog)
+    return c._acts_index
