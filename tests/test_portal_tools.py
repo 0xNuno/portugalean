@@ -67,8 +67,12 @@ class Tools(unittest.TestCase):
             "artigo 2192.º do Código Civil, na redação dada pela Lei n.º 49/2018, de 14 de agosto",
         )
         self.assertIn("pelo Decreto-Lei n.º 227/94, de 8 de setembro", tools.citation(self.c, "pt/dec-lei/47344/1966#b1/art-1937", True))
-        # The wording is the article's: a unit is cited without it.
-        self.assertEqual(tools.citation(self.c, "pt/dec-lei/47344/1966#b1/art-2192/n-1", True), "artigo 2192.º, n.º 1, do Código Civil")
+        # The wording is the article's: a unit says so.
+        self.assertEqual(
+            tools.citation(self.c, "pt/dec-lei/47344/1966#b1/art-2192/n-1", True),
+            "artigo 2192.º, n.º 1, do Código Civil, na redação dada ao artigo pela Lei n.º 49/2018, de 14 de agosto",
+        )
+        self.assertEqual(tools.citation(self.c, "pt/lei/7/2009#b1/art-463/n-1", True), "artigo 463.º, n.º 1, do Código do Trabalho")
 
     def test_act_designations(self):
         self.assertEqual(tools.act_designation("Decreto-Lei n.º 47344", "1966-11-25"), "Decreto-Lei n.º 47344, de 25 de novembro de 1966")
@@ -197,6 +201,9 @@ class Tools(unittest.TestCase):
         res.inForce = run('legado', {{ inForce: true }});
         const r = T.search(ix, 'legado');
         res.snip = r.hits.length ? T.snippet(r.hits[0].doc, r.terms, (s) => s.replace(/</g, '&lt;')).html : '';
+        // A phrase with no word of two letters searches every article for it.
+        res.short = run('"n.º 1"');
+        res.dot = run('"a"').length > 0;
         res.label = T.unitLabel('n-2-al-a');
         res.label2 = T.unitLabel('n-3-al-c-item-1');
         console.log(JSON.stringify(res));
@@ -219,6 +226,10 @@ class Tools(unittest.TestCase):
         self.assertTrue(set(out["inForce"]) <= set(out["legado"]))
         self.assertTrue(all(docs[k][3] == "in_force" for k in out["inForce"]))
         self.assertRegex(out["snip"].lower(), r"<mark>legados?</mark>")
+        want = {k for k in docs if re.search(r"(?<![a-z0-9])n\.º\s+1(?![a-z0-9])", tools.norm(docs[k][2] + " " + docs[k][5]))}
+        self.assertTrue(want)
+        self.assertEqual(set(out["short"]), want)
+        self.assertTrue(out["dot"])
         self.assertEqual(out["label"], "n.º 2, alínea a)")
         self.assertEqual(out["label2"], "n.º 3, alínea c), n.º 1)")
 
@@ -231,6 +242,7 @@ class Tools(unittest.TestCase):
                 want = {"": tools.citation(self.c, a["id"]), "+": tools.citation(self.c, a["id"], True)}
                 for u in self.c.units.get(a["id"], []):
                     want[portal.unit_anchor(u["id"], a["id"])] = tools.citation(self.c, u["id"])
+                    want["+" + portal.unit_anchor(u["id"], a["id"])] = tools.citation(self.c, u["id"], True)
                 cases[a["id"]] = [cite_blob(page), want]
         out = node(f"""
         import {{ readFileSync }} from 'node:fs';
@@ -246,7 +258,7 @@ class Tools(unittest.TestCase):
           globalThis.portalPasta = {{ has: () => false }};
           globalThis.localStorage = {{ getItem: () => null }};
           (0, eval)(src);
-          got[id] = Object.fromEntries(Object.keys(want).map((a) => [a, a === '+' ? window.portalCite.cite('', true) : window.portalCite.cite(a)]));
+          got[id] = Object.fromEntries(Object.keys(want).map((a) => [a, a.startsWith('+') ? window.portalCite.cite(a.slice(1), true) : window.portalCite.cite(a)]));
         }}
         console.log(JSON.stringify(got));
         """)
@@ -257,15 +269,11 @@ class Tools(unittest.TestCase):
     def test_browser_palette(self):
         out = node(f"""
         import {{ readFileSync }} from 'node:fs';
-        const data = {json.dumps(str(self.out / 'data'))};
-        globalThis.document = {{ querySelector: (s) => (s.startsWith('meta') ? {{ content: '/lei/' }} : null), createElement: () => ({{}}) }};
-        globalThis.window = globalThis;
-        globalThis.addEventListener = () => {{}};
-        globalThis.fetch = async (url) => ({{ json: async () => JSON.parse(readFileSync(data + '/' + url.split('/data/')[1], 'utf8')) }});
+        {self.browser_prelude(outside=True)}
         (0, eval)(readFileSync({json.dumps(str(PORTAL / 'assets/palette.js'))}, 'utf8'));
         await window.portalPalette.load();
         const R = (q) => window.portalPalette.results(q).map((r) => r.kind + ' ' + r.href);
-        console.log(JSON.stringify({{ a: R('463 ct'), b: R('art. 1937.º do Código Civil'), c: R(''), d: R('trabalho'), e: R('legado'), f: R('pasta'), g: R('9999 cc') }}));
+        console.log(JSON.stringify({{ a: R('463 ct'), b: R('art. 1937.º do Código Civil'), c: R(''), d: R('trabalho'), e: R('legado'), f: R('pasta'), g: R('9999 cc'), h: R('art. 9 NRAU') }}));
         """)
         self.assertEqual(out["a"], ["CT /lei/ct/463.html"])
         self.assertEqual(out["b"][0], "CC /lei/cc/1937.html")
@@ -274,7 +282,67 @@ class Tools(unittest.TestCase):
         self.assertIn("Código /lei/ct/index.html", out["d"])
         self.assertEqual(out["e"][-1], "Texto /lei/pesquisa.html?q=legado")
         self.assertIn("Página /lei/pasta.html", out["f"])
-        self.assertEqual(out["g"], ["Texto /lei/pesquisa.html?q=9999+cc"])
+        self.assertEqual(out["g"], ["Texto /lei/pesquisa.html?q=9999&c=cc"])
+        # The palette reads queries with the top bar's parser: an act outside the codes goes to Diplomas.
+        self.assertEqual(out["h"], ["Diplomas /lei/diplomas.html?q=Lei+n.%C2%BA+6%2F2006"])
+
+    def browser_prelude(self, outside: bool = False) -> str:
+        """Just enough of a page for app.js (the shared query parser) and palette.js under node.
+        The fixture has no DRE catalog; with `outside`, data/outside.json is built from a few
+        real catalog rows, as tools.outside_acts reads them."""
+        if outside:
+            rows = [
+                {"tipo": "lei", "numero": "6/2006", "designacao": "Novo Regime do Arrendamento Urbano - NRAU"},
+                {"tipo": "decreto-lei", "numero": "262/86", "designacao": "Código das Sociedades Comerciais - CSC"},
+                {"tipo": "decreto-lei", "numero": "131/95", "designacao": "Código do Registo Civil - CRC"},
+                {"tipo": "decreto-lei", "numero": "403/86", "designacao": "Código do Registo Comercial - CRC"},
+                {"tipo": "decreto-lei", "numero": "47344", "designacao": "Código Civil - CC"},
+            ]
+            fake = type("C", (), {"catalog": {str(i): r for i, r in enumerate(rows)}, "slugs": self.c.slugs, "by_slug": self.c.by_slug})()
+            (self.out / "data" / "outside.json").write_text(json.dumps({"acts": tools.outside_acts(fake)}, ensure_ascii=False), encoding="utf-8")
+        return f"""
+        const data = {json.dumps(str(self.out / 'data'))};
+        const none = () => [];
+        globalThis.document = {{ querySelector: (s) => (s.startsWith('meta') ? {{ content: '/lei/' }} : null), querySelectorAll: none, addEventListener() {{}}, createElement: () => ({{}}) }};
+        globalThis.window = globalThis;
+        globalThis.location = {{ search: '', href: 'https://example.org/lei/' }};
+        globalThis.addEventListener = () => {{}};
+        globalThis.fetch = async (url) => {{
+          const path = data + '/' + url.split('/data/')[1];
+          try {{ const text = readFileSync(path, 'utf8'); return {{ ok: true, json: async () => JSON.parse(text) }}; }}
+          catch (_) {{ return {{ ok: false, json: async () => ({{}}) }}; }}
+        }};
+        (0, eval)(readFileSync({json.dumps(str(PORTAL / 'assets/app.js'))}, 'utf8'));
+        """
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_top_bar_query(self):
+        # A lawyer's tests: an act outside the codes never lands on a code article with the same
+        # number; words that match no heading go to the full-text search.
+        queries = ["art. 9 NRAU", "artigo 5.º do Código das Sociedades Comerciais", "Lei n.º 6/2006", "DL 160/2006",
+                   "resolução arrendamento senhorio", "art. 1937 CC", "463 do código do trabalho", "artigo 285.º da Lei n.º 7/2009",
+                   "arrendamento cc", "cc", "Código do Registo Civil"]
+        out = node(f"""
+        import {{ readFileSync }} from 'node:fs';
+        {self.browser_prelude(outside=True)}
+        const Q = window.portalQuery;
+        await Q.load();
+        const qs = {json.dumps(queries, ensure_ascii=False)};
+        console.log(JSON.stringify(qs.map((q) => {{ const p = Q.parse(q); const hits = Q.articles(p); return [...Q.extras(p, hits).filter((x) => x.kind === 'outside'), ...hits.map((r) => ({{ kind: 'article', href: Q.articleHref(r) }})), ...Q.extras(p, hits).filter((x) => x.kind !== 'outside')].map((x) => x.kind + ' ' + decodeURIComponent(x.href)); }})));
+        """)
+        got = dict(zip(queries, out))
+        self.assertEqual(got["art. 9 NRAU"], ["outside /lei/diplomas.html?q=Lei+n.º+6/2006"])
+        self.assertEqual(got["artigo 5.º do Código das Sociedades Comerciais"], ["outside /lei/diplomas.html?q=Decreto-Lei+n.º+262/86"])
+        self.assertEqual(got["Lei n.º 6/2006"], ["outside /lei/diplomas.html?q=Lei+n.º+6/2006"])
+        self.assertEqual(got["DL 160/2006"], ["outside /lei/diplomas.html?q=DL+160/2006"])
+        self.assertEqual(got["resolução arrendamento senhorio"], ["text /lei/pesquisa.html?q=resolução+arrendamento+senhorio"])
+        self.assertEqual(got["art. 1937 CC"], ["article /lei/cc/1937.html"])
+        self.assertEqual(got["463 do código do trabalho"], ["article /lei/ct/463.html"])
+        # The code's own instrument named by number is the code.
+        self.assertEqual(got["artigo 285.º da Lei n.º 7/2009"], ["article /lei/ct/285.html"])
+        self.assertEqual(got["arrendamento cc"][-1], "text /lei/pesquisa.html?q=arrendamento&c=cc")
+        self.assertEqual(got["cc"], ["code /lei/cc/index.html"])
+        self.assertEqual(got["Código do Registo Civil"], ["outside /lei/diplomas.html?q=CRC"])
 
     @unittest.skipUnless(NODE, "node is not installed")
     def test_folder_as_text(self):
@@ -294,9 +362,16 @@ class Tools(unittest.TestCase):
         const again = P.add({{ id: 'a', cite: 'x' }});
         P.update('a', {{ note: 'ver também o 464.º' }});
         P.move('b', -1);
-        console.log(JSON.stringify({{ again, ids: P.read().map((i) => i.id), text: P.asText(P.read(), '10 de dezembro de 2026') }}));
+        const before = P.read().map((i) => i.id);
+        // What another page of the same origin may have written: a script link, another site, no citation.
+        const kept = JSON.parse(store['portugalean.pasta.v1']);
+        store['portugalean.pasta.v1'] = JSON.stringify([...kept, {{ id: 'x', cite: 'c', href: 'javascript:alert(1)' }}, {{ id: 'y', cite: 'c', href: 'https://evil.example/cc/1.html' }}, {{ id: 'z', href: 'cc/1.html' }}, null, 'str']);
+        const evil = P.add({{ id: 'w', cite: 'c', href: 'javascript:alert(1)//.html' }});
+        console.log(JSON.stringify({{ again, evil, before, ids: P.read().map((i) => i.id), text: P.asText(P.read(), '10 de dezembro de 2026') }}));
         """)
         self.assertFalse(out["again"])
+        self.assertFalse(out["evil"])
+        self.assertEqual(out["before"], ["b", "a"])
         self.assertEqual(out["ids"], ["b", "a"])
         self.assertEqual(out["text"].split("\n\n")[2].strip(), "2. Artigo 463.º, n.º 1, alínea e), do Código do Trabalho\n(Conceito)\n«e) O exercício de cargo»\nNota: ver também o 464.º\nhttps://example.org/lei/ct/463.html#n-1-al-e")
         self.assertIn("https://example.org/lei/cc/1937.html (texto de 2 de janeiro de 2025)", out["text"])
@@ -328,9 +403,26 @@ class ToolsOnTheCorpus(unittest.TestCase):
         for pid, want in cases.items():
             self.assertEqual(tools.citation(self.c, pid), want, pid)
         self.assertEqual(
+            tools.citation(self.c, "pt/dec-lei/47344/1966#b1/art-1083/n-2/al-a", True),
+            "artigo 1083.º, n.º 2, alínea a), do Código Civil, na redação dada ao artigo pela Lei n.º 13/2019, de 12 de fevereiro",
+        )
+        self.assertEqual(
             tools.citation(self.c, "pt/dec-lei/47344/1966#b1/art-1083", True),
             "artigo 1083.º do Código Civil, na redação dada pela Lei n.º 13/2019, de 12 de fevereiro",
         )
+
+    def test_acts_outside_the_codes(self):
+        acts = {row[0]: row for row in tools.outside_acts(self.c)}
+        self.assertEqual(acts["NRAU"][1], "Lei n.º 6/2006")
+        self.assertEqual(acts["CSC"][1], "Decreto-Lei n.º 262/86")
+        self.assertIn("Código das Sociedades Comerciais", acts["CSC"])
+        # Acronyms the codes answer to are not acts outside them.
+        for code in ("CC", "CPC", "CRP", "CT", "CIRC"):
+            self.assertNotIn(code, acts)
+        # The committed acronyms point at acts that are in DRE's catalog.
+        numbers = {(r["tipo"], r["numero"]) for r in self.c.catalog.values()}
+        for _acr, tipo, numero, _names in tools.OUTSIDE_EXTRA:
+            self.assertIn((tipo, numero), numbers)
 
 
 if __name__ == "__main__":

@@ -197,6 +197,10 @@ the codes is not loaded yet, and the pages say what that leaves unknown.
 - **Palette** (`assets/palette.js`): Ctrl-K / ⌘K, or `/` when not typing, on every page: an
   article ("1083 cc"), a code, any page in the top bar or the home tool list
   (`data/palette.json`), or the words in the full-text search.
+  It reads queries with the top bar's parser (`window.portalQuery` in `app.js`): an act outside
+  the codes ("art. 9 NRAU", "Lei n.º 6/2006", "CSC"; acronyms and names in `data/outside.json`,
+  from the catalog plus LGT, EBF, RGIT, CIMI, CIMT in `tools.OUTSIDE_EXTRA`) goes to Diplomas,
+  never to a code article with the same number; words with no heading match go to Pesquisar.
 
 ### Lawyer tools (`features/lawyer.py`)
 

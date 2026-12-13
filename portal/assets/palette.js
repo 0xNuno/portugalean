@@ -8,37 +8,18 @@
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
+  // The query is read by the top bar's own parser (app.js, window.portalQuery), so the box
+  // and the palette agree on what "1083 cc", "art. 9 NRAU" or "Lei n.º 6/2006" mean.
+  const Q = () => window.portalQuery;
   let data = null;
   let loading = null;
   function load() {
-    loading ||= Promise.all(['search.json', 'codes.json', 'palette.json'].map((f) => fetch(base + 'data/' + f).then((r) => r.json())))
-      .then(([index, codes, extra]) => {
-        const aliases = [];
-        for (const [slug, c] of Object.entries(codes)) for (const a of [...c.aliases, c.name]) aliases.push([fold(a), slug]);
-        aliases.sort((x, y) => y[0].length - x[0].length);
-        data = {
-          index: index.map((r) => ({ slug: r[0], key: r[1], label: r[2], epi: r[3], status: r[4], main: r[5] !== 0, head: fold(r[3]) })),
-          codes, aliases,
-          pages: extra.pages.map(([href, title, line]) => ({ href, title, line, f: fold(title + ' ' + line) })),
-        };
+    loading ||= Promise.all([Q().load(), fetch(base + 'data/palette.json').then((r) => r.json())])
+      .then(([shared, extra]) => {
+        data = { ...shared, pages: extra.pages.map(([href, title, line]) => ({ href, title, line, f: fold(title + ' ' + line) })) };
       })
       .catch(() => { loading = null; });
     return loading;
-  }
-
-  // What the query names: an article ("art. 1083.º CC", "1083 cc", "10-A cirs"), a code, words.
-  function parse(q) {
-    let s = (' ' + fold(q) + ' ').replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2');
-    let code = null;
-    for (const [alias, slug] of data.aliases) {
-      const re = new RegExp('(^|[^a-z0-9])' + reEsc(alias) + '(?=$|[^a-z0-9])');
-      if (re.test(s)) { code = slug; s = s.replace(re, ' '); break; }
-    }
-    const m = s.match(/art(?:igo)?s?\.?\s*º?\s*(\d{1,4})\s*\.?\s*[ºo°]?\s*(?:-\s*([a-z])(?![a-z]))?(?![0-9])/) || s.match(/(?:^|[^a-z0-9])(\d{1,4})\s*\.?\s*[ºo°]?\s*(?:-\s*([a-z])(?![a-z]))?(?![0-9])/);
-    const key = m ? m[1] + (m[2] ? '-' + m[2].toUpperCase() : '') : null;
-    const rest = m ? s.replace(m[0], ' ') : s;
-    const words = rest.replace(/\b(do|da|de|dos|das|o|a|e|artigo|art|n)\b/g, ' ').split(/[^a-z0-9*-]+/).filter((w) => w.length > 1);
-    return { code, key, words };
   }
 
   function results(q) {
@@ -48,29 +29,23 @@
     if (!q.trim()) {
       return [...data.pages.map(page), ...Object.keys(data.codes).map(codeItem)];
     }
-    const { code, key, words } = parse(q);
-    const rank = (r) => (r.main ? 0 : 4) + (r.status === 'in_force' ? 0 : 2);
-    if (key) {
-      const hits = data.index.filter((r) => r.key === key && (!code || r.slug === code)).sort((a, b) => rank(a) - rank(b) || Object.keys(data.codes).indexOf(a.slug) - Object.keys(data.codes).indexOf(b.slug));
-      for (const r of hits.slice(0, 9)) out.push({ kind: r.slug.toUpperCase(), title: r.label, sub: r.epi + (r.status === 'in_force' ? '' : ' · revogado'), href: `${base}${r.slug}/${encodeURIComponent(r.key)}.html` });
-    }
-    if (code && !key) out.push(codeItem(code));
-    if (!key && words.length) {
-      for (const p of data.pages) if (words.every((w) => new RegExp('(^|[^a-z0-9])' + reEsc(w.replace(/\*$/, ''))).test(p.f))) out.push(page(p));
-      if (!code) for (const slug of Object.keys(data.codes)) if (words.every((w) => fold(data.codes[slug].name).includes(w))) out.push(codeItem(slug));
-      const heads = data.index.filter((r) => (!code || r.slug === code) && words.every((w) => r.head.includes(w.replace(/\*$/, ''))));
-      const first = words[0];
-      heads.sort((a, b) => rank(a) + (a.head.startsWith(first) ? 0 : 1) - rank(b) - (b.head.startsWith(first) ? 0 : 1));
-      for (const r of heads.slice(0, 6)) out.push({ kind: r.slug.toUpperCase(), title: r.label, sub: r.epi + (r.status === 'in_force' ? '' : ' · revogado'), href: `${base}${r.slug}/${encodeURIComponent(r.key)}.html` });
+    const p = Q().parse(q);
+    const hits = Q().articles(p);
+    const extras = Q().extras(p, hits);
+    const item = (r) => ({ kind: r.slug.toUpperCase(), title: r.label, sub: r.epi + (r.status === 'in_force' ? '' : ' · revogado'), href: Q().articleHref(r) });
+    const KIND = { outside: 'Diplomas', code: 'Código', text: 'Texto' };
+    const extra = (x) => ({ kind: KIND[x.kind], title: x.title, sub: x.sub || '', href: x.href });
+    // An act outside the codes first: a code article with the same number is not what was asked.
+    for (const x of extras) if (x.kind === 'outside') out.push(extra(x));
+    for (const x of extras) if (x.kind === 'code') out.push(extra(x));
+    if (p.key) for (const r of hits.slice(0, 9)) out.push(item(r));
+    if (!p.key && p.words.length) {
+      for (const pg of data.pages) if (p.words.every((w) => new RegExp('(^|[^a-z0-9])' + reEsc(w)).test(pg.f))) out.push(page(pg));
+      if (!p.code) for (const slug of Object.keys(data.codes)) if (p.words.every((w) => fold(data.codes[slug].name).includes(w))) out.push(codeItem(slug));
+      for (const r of hits.slice(0, 6)) out.push(item(r));
     }
     // Always offered last: the words in the text of every article.
-    // For an article number the text search only helps when no article has that number.
-    const text = key ? (out.length ? '' : q.trim()) : words.join(' ');
-    if (text) {
-      const params = new URLSearchParams({ q: text });
-      if (code && !key) params.set('c', code);
-      out.push({ kind: 'Texto', title: `Pesquisar «${text}» no texto`, sub: code && !key ? data.codes[code].name : 'todos os códigos', href: `${base}pesquisa.html?${params}` });
-    }
+    for (const x of extras) if (x.kind === 'text') out.push(extra(x));
     return out;
   }
 
@@ -186,5 +161,5 @@
     top.appendChild(b);
   }
 
-  window.portalPalette = { open, close, parse: (q) => (data ? parse(q) : null), results: (q) => (data ? results(q) : []), load };
+  window.portalPalette = { open, close, results: (q) => (data ? results(q) : []), load };
 })();

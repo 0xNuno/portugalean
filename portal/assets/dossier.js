@@ -10,11 +10,21 @@
 
   // Private browsing and full disks make storage throw; the folder then lives for the page only.
   let memory = [];
+  // Every origin on github.io of the same owner shares this storage, so a saved item is
+  // checked before it is shown: a link must be one of this site's article pages ('cc/1083.html',
+  // 'cpc/72-A.html#n-2-al-a'), never 'javascript:' or another site; a broken item is skipped.
+  const HREF = /^[a-z0-9]+\/[^:/?#\\]+\.html(#[\w~-]+)?$/;
+  const str = (v) => (typeof v === 'string' ? v : '');
+  function valid(i) {
+    if (!i || typeof i !== 'object' || typeof i.id !== 'string' || !i.id) return null;
+    if (typeof i.cite !== 'string' || !i.cite.trim() || typeof i.href !== 'string' || !HREF.test(i.href)) return null;
+    return { id: i.id, cite: i.cite, href: i.href, code: str(i.code), key: str(i.key), anchor: str(i.anchor), epi: str(i.epi), text: str(i.text), note: str(i.note), asOf: str(i.asOf), saved: str(i.saved) };
+  }
   function read() {
     try {
       const raw = localStorage.getItem(KEY);
       const items = raw ? JSON.parse(raw) : [];
-      return Array.isArray(items) ? items.filter((i) => i && typeof i.id === 'string') : [];
+      return Array.isArray(items) ? items.map(valid).filter(Boolean) : [];
     } catch (_) { return memory; }
   }
   function write(items) {
@@ -25,8 +35,9 @@
   const has = (id) => read().some((i) => i.id === id);
   function add(item) {
     const items = read();
-    if (items.some((i) => i.id === item.id)) return false;
-    items.push({ note: '', saved: new Date().toISOString(), ...item });
+    const ok = valid({ note: '', saved: new Date().toISOString(), ...item });
+    if (!ok || items.some((i) => i.id === ok.id)) return false;
+    items.push(ok);
     write(items);
     return true;
   }
