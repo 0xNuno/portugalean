@@ -698,14 +698,44 @@ def article_page(c: Corpus, article: dict, prev: dict | None, nxt: dict | None) 
     if rest:
         cited_html += f'<li class="more"><details><summary>mais {len(rest)}</summary><ol class="plain">{"".join(rest)}</ol></details></li>'
 
-    def change(a: dict) -> str:
-        when = published(a["amending_title"]) or a["effective_date"]
-        name = e(act_name(a["amending_title"]))
-        link = f'<a href="{e(web(a["amending_url"]))}">{name}</a>' if web(a["amending_url"]) else name
-        effect = f' <span class="sub">efeitos a {e(day(a["effective_date"]))}</span>' if a["effective_date"] and a["effective_date"] != when else ""
-        return f"<li><b>{e(day(when))}</b> {e(a['action'].capitalize())} · {link}{effect}</li>"
+    # The history as a timeline, newest first: what each act did, when it was published and
+    # when it took effect. The act that gave the wording in force (published on the
+    # "Redação" day) is marked; one that takes effect after the data's date says so.
+    actions = {"alterado": "Alterado", "revogado": "Revogado", "aditado": "Aditado", "retificado": "Retificado",
+               "suspenso": "Suspenso", "reposto": "Reposto", "republicado": "Republicado",
+               "inconstitucional": "Declarado inconstitucional", "renumerado": "Renumerado", "other": "Outra alteração"}
 
-    changes = "".join(change(a) for a in history)
+    def change(a: dict) -> str:
+        pub = published(a["amending_title"])
+        eff = a["effective_date"] if a["effective_date"] and re.match(r"\d{4}-\d{2}-\d{2}$", a["effective_date"]) else None
+        name = e(act_name(a["amending_title"]) or "Ato sem título no DRE")
+        link = f'<a href="{e(web(a["amending_url"]))}">{name}</a>' if web(a["amending_url"]) else name
+        by = f'{e(a["amending_article"][:1].lower() + a["amending_article"][1:])} · ' if a["amending_article"] else ""
+        now = bool(pub and pub == article["version_date"])
+        later = bool(eff and eff > c.as_of)
+        dates = []
+        if pub:
+            dates.append(f"publicado a {e(day(pub))}")
+        if eff:
+            dates.append(f"efeitos a {e(day(eff))}")
+        # DRE may already show a wording whose act takes effect later (CPC 549.º, Decreto-Lei
+        # n.º 222/2026, effective 10 Jun 2027): the reader must see that it is not yet in force.
+        if now and later:
+            flags = " " + chip(f"redação mostrada · só produz efeitos a {day(eff)}", "warn")
+        elif now:
+            flags = " " + chip("redação atual", "ok")
+        elif later:
+            flags = " " + chip(f"produz efeitos a {day(eff)}", "warn")
+        else:
+            flags = ""
+        cls = " later" if later else " now" if now else ""
+        return (f'<li class="tl-i{cls}"><p class="tl-h"><b>{e(actions.get(a["action"], a["action"].capitalize()))}</b> {by}{link}{flags}</p>'
+                f'<p class="tl-d">{" · ".join(dates)}</p></li>')
+
+    def newest(a: dict) -> tuple:
+        return (published(a["amending_title"]) or a["effective_date"] or "", a["effective_date"] or "", -a["seq"])
+
+    changes = "".join(change(a) for a in sorted(history, key=newest, reverse=True))
 
     sections = []
     if cited:
@@ -713,7 +743,7 @@ def article_page(c: Corpus, article: dict, prev: dict | None, nxt: dict | None) 
     if targets:
         sections.append(f'<section><h2>Remete para <span class="n">{len(targets)}</span></h2><ul class="plain">{cites}</ul></section>')
     if changes:
-        sections.append(f'<section><h2>Histórico</h2><ul class="plain hist">{changes}</ul></section>')
+        sections.append(f'<section class="tl"><h2>Linha do tempo <span class="n">{len(history)}</span></h2><ol class="plain tl-list">{changes}</ol></section>')
 
     pager = '<nav class="pager">'
     pager += f'<a href="{quote(article_key(inst, prev["id"]))}.html">← {e(fix_label(prev["label"]))}</a>' if prev else "<span></span>"
