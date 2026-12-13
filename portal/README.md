@@ -28,26 +28,6 @@ The pages workflow does the same on every push and publishes the portal under `/
 Nothing on the pages is typed by hand except the copy. No language model is used to build
 them; the only model anywhere is the optional one behind the question box.
 
-## Features
-
-### Ligações (`features/graph.py`, `assets/graph.js`, `assets/ligacoes.js`)
-
-`lei/ligacoes.html` is a map of every article of the codes that cites or is cited by another
-(principal bodies only), with an edge per cited article in the direction of the citation. The
-layout is computed at build time, without randomness: each code is a disk, articles start at
-their place in the code along a Hilbert curve (so a book of the code is a patch of the disk),
-then a few rounds of grid-limited forces pull cited articles closer. The page draws it on a
-canvas (zoom, pan, hover card, filters, search, `#cc/1083` opens an article's neighbourhood).
-Data: `data/graph/map.json` (the map) and `data/graph/<code>.json` (every edge touching the code,
-for the "Ligações" block on article pages, loaded when it scrolls into view).
-
-`assets/graph.js` is on every page and exposes `window.PortalGraph.mount(el, data, opts)` and
-auto-mounts `<div class="pgraph" data-graph="PATH" data-focus="ID" data-height="420">`, reading
-`data/PATH` as `{"nodes": [{id, label, sub, href, kind: article|act|section, code, status:
-in_force|revoked|missing|outside, group}], "edges": [{source, target, status: ok|revoked|missing,
-n}]}`. `href` is relative to the portal, or absolute for acts on DRE. Optional node fields:
-`short` (label without the code, used when `opts.code` is the node's code), `cites`, `cited`.
-
 ## Asking questions
 
 Three ways, from free to paid:
@@ -135,6 +115,24 @@ docstring of `portal/features/__init__.py`); deleting the module removes the fea
   the visitor's browser only.
 - **Document check export**: copy the report as text, download CSV (semicolons, formula
   guard), print view with the dates it was checked against.
+
+### Ligações (`features/graph.py`, `assets/graph.js`, `assets/ligacoes.js`)
+
+`lei/ligacoes.html` is a map of every article of the codes that cites or is cited by another
+(principal bodies only), with an edge per cited article in the direction of the citation. The
+layout is computed at build time, without randomness: each code is a disk, articles start at
+their place in the code along a Hilbert curve (so a book of the code is a patch of the disk),
+then a few rounds of grid-limited forces pull cited articles closer. The page draws it on a
+canvas (zoom, pan, hover card, filters, search, `#cc/1083` opens an article's neighbourhood).
+Data: `data/graph/map.json` (the map) and `data/graph/<code>.json` (every edge touching the code,
+for the "Ligações" block on article pages, loaded when it scrolls into view).
+
+`assets/graph.js` is on every page and exposes `window.PortalGraph.mount(el, data, opts)` and
+auto-mounts `<div class="pgraph" data-graph="PATH" data-focus="ID" data-height="420">`, reading
+`data/PATH` as `{"nodes": [{id, label, sub, href, kind: article|act|section, code, status:
+in_force|revoked|missing|outside, group}], "edges": [{source, target, status: ok|revoked|missing,
+n}]}`. `href` is relative to the portal, or absolute for acts on DRE. Optional node fields:
+`short` (label without the code, used when `opts.code` is the node's code), `cites`, `cited`.
 
 ### Matérias and contributions (`features/materias.py`, `features/contribute.py`)
 

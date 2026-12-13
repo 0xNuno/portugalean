@@ -151,7 +151,8 @@ class Acts(unittest.TestCase):
                     continue
                 target = (page.parent / html.unescape(href)).resolve()
                 self.assertTrue(target.exists(), f"{page.name}: {href}")
-                if anchor and target.suffix == ".html":
+                # ligacoes.html reads its hash as a route ("#ct/334"), not as an element id.
+                if anchor and target.suffix == ".html" and target.name != "ligacoes.html":
                     self.assertIn(f'id="{anchor}"', target.read_text(encoding="utf-8"), f"{page.name}: {href}#{anchor}")
 
     def test_the_list_of_diplomas_is_compact_and_complete(self):
