@@ -86,6 +86,26 @@ class Definitions(unittest.TestCase):
         # Código do Trabalho, art. 201.º, n.º 2.
         self.assertEqual(terms("2 - O período de funcionamento de estabelecimento de venda ao público denomina-se período de abertura. \n"), ["período de abertura"])
 
+    def test_diz_se(self):
+        # Código Civil, arts. 1023.º, 202.º, 212.º, n.º 2, 240.º, n.º 1, 402.º; CPC art. 152.º, n.º 2.
+        self.assertEqual(terms("A locação diz-se arrendamento quando versa sobre coisa imóvel, aluguer quando incide sobre coisa móvel.\n"), ["arrendamento", "aluguer"])
+        self.assertEqual(terms("1. Diz-se coisa tudo aquilo que pode ser objecto de relações jurídicas.\n"), ["coisa"])
+        self.assertEqual(terms("2. Os frutos são naturais ou civis; dizem-se naturais os que provêm directamente da coisa, e civis as rendas ou interesses que a coisa produz, em consequência de uma relação jurídica."), ["naturais", "civis"])
+        self.assertEqual(terms("1. Se, por acordo entre declarante e declaratário, e no intuito de enganar terceiros, houver divergência entre a declaração negocial e a vontade real do declarante, o negócio diz-se simulado. \n2. O negócio simulado é nulo.\n"), ["simulado"])
+        self.assertEqual(terms("A obrigação diz-se natural, quando se funda num mero dever de ordem moral ou social"), ["natural"])
+        self.assertEqual(terms("2 - Diz-se «sentença» o ato pelo qual o juiz decide a causa principal"), ["sentença"])
+        # Where the term's end is not plain, nothing: CC 2286.º, CPC 109.º, n.º 1.
+        self.assertEqual(terms("Diz-se substituição fideicomissária, ou fideicomisso, a disposição pela qual o testador impõe ao herdeiro"), [])
+        self.assertEqual(terms("o conflito diz-se positivo no primeiro caso e negativo no segundo. \r2 - Há conflito"), [])
+
+    def test_x_e_o_contrato_pelo_qual(self):
+        # Código Civil, art. 1022.º; Código do Trabalho, art. 11.º; CPC art. 219.º, n.º 1.
+        self.assertEqual(terms("Locação é o contrato pelo qual uma das partes se obriga a proporcionar à outra o gozo temporário de uma coisa, mediante retribuição.\n"), ["Locação"])
+        self.assertEqual(terms("Contrato de trabalho é aquele pelo qual uma pessoa singular se obriga, mediante retribuição, a prestar a sua actividade a outra ou outras pessoas, no âmbito de organização e sob a autoridade destas.\n"), ["Contrato de trabalho"])
+        self.assertEqual(terms("1 - A citação é o ato pelo qual se dá conhecimento ao réu de que foi proposta contra ele determinada ação"), ["citação"])
+        # Código Civil, art. 362.º: "Prova documental é a que resulta de documento" is not this form; its "diz-se" is.
+        self.assertEqual(terms("Prova documental é a que resulta de documento; diz-se documento qualquer objecto elaborado pelo homem"), ["documento"])
+
     def test_what_is_not_a_definition(self):
         # Código de Processo Civil, art. 670.º, n.º 5; Código Penal, art. 287.º, n.º 4; Código Civil, art. 1775.º, n.º 2.
         self.assertEqual(terms("5 - A decisão impugnada através de incidente manifestamente infundado considera-se, para todos os efeitos, transitada em julgado. \r"), [])
@@ -105,6 +125,16 @@ class TimeLimits(unittest.TestCase):
         self.assertEqual(periods("pelo prazo de um a cinco anos"), [("anos", "1 a 5 anos")])
         self.assertEqual(periods("dentro do prazo de um ano a contar"), [("anos", "1 ano")])
 
+    def test_o_prazo_e_de_and_delays(self):
+        # Código Civil, art. 309.º and art. 1083.º, n.os 3 and 4; Código de Processo Penal, art. 411.º, n.º 1.
+        self.assertEqual(periods("O prazo ordinário da prescrição é de vinte anos.\n"), [("anos", "20 anos")])
+        self.assertEqual(periods("3 - É inexigível ao senhorio a manutenção do arrendamento em caso de mora igual ou superior a três meses no pagamento da renda"), [("meses", "3 meses")])
+        self.assertEqual(periods("4 - É ainda inexigível ao senhorio a manutenção do arrendamento no caso de o arrendatário se constituir em mora superior a oito dias, no pagamento da renda"), [("dias", "8 dias")])
+        self.assertEqual(periods("1 - O prazo para interposição de recurso é de 30 dias e conta-se"), [("dias", "30 dias")])
+        # Not a time limit: an age, a penalty.
+        self.assertEqual(periods("com idade inferior a 16 anos"), [])
+        self.assertEqual(periods("crime punível com pena de prisão superior a 3 anos"), [])
+
     def test_calendar_limits(self):
         # Código do IRS: declarations "até ao final do mês de fevereiro", "até 31 de dezembro".
         self.assertEqual(periods("até ao final do mês de fevereiro de cada ano"), [("data", "até ao final do mês de fevereiro")])
@@ -123,6 +153,32 @@ class TimeLimits(unittest.TestCase):
     def test_marked_escapes_the_text(self):
         text = 'prazo de 10 dias se "a" > b & c'
         self.assertEqual(lawyer.marked(text, 0, len(text), 0, 16), "<mark>prazo de 10 dias</mark> se &quot;a&quot; &gt; b &amp; c")
+
+
+class Amendments(unittest.TestCase):
+    def row(self, title, effective=None, action="alterado", article="Artigo 2.º"):
+        return {"amending_title": title, "effective_date": effective, "action": action, "amending_article": article,
+                "amending_url": "https://diariodarepublica.pt/dr/detalhe/lei/67-2026-1", "seq": 0}
+
+    def test_presumed_effect_follows_lei_74_98(self):
+        # Lei n.º 67/2026 (CIRS 78.º-A): DRE gives no effective date; 5th day after publication.
+        self.assertEqual(lawyer.effect(self.row("Lei n.º 67/2026 - Diário da República n.º 221/2026, Série I de 2026-11-16")), ("2026-11-21", True))
+        self.assertEqual(lawyer.effect(self.row("Lei n.º 13/2023 - Diário da República n.º 66/2023, Série I de 2023-04-03", "2023-05-01")), ("2023-05-01", False))
+        # A rectification, a ruling, an act before Lei n.º 74/98: no presumption.
+        self.assertEqual(lawyer.effect(self.row("Declaração de Retificação n.º 13/2023 - Diário da República, Série I de 2023-05-31", action="retificado")), (None, False))
+        self.assertEqual(lawyer.effect(self.row("Acórdão do Tribunal Constitucional n.º 299/2020 - Diário da República, Série I de 2020-07-01")), (None, False))
+        self.assertEqual(lawyer.effect(self.row("Decreto-Lei n.º 328/81 - Diário da República n.º 279/1981, Série I de 1981-12-04")), (None, False))
+        text = " · ".join(lawyer.dates_text("2026-11-16", "2026-11-21", True))
+        self.assertIn("efeitos presumidos a 21 nov 2026", text)
+        self.assertIn("Lei n.º 74/98, art. 2.º, n.º 2", text)
+        self.assertIn("o DRE não indica", text)
+
+    def test_contractions(self):
+        self.assertEqual(lawyer.contract("de", "Lei n.º 13/2019"), "da Lei n.º 13/2019")
+        self.assertEqual(lawyer.contract("de", "Decreto-Lei n.º 222/2026"), "do Decreto-Lei n.º 222/2026")
+        self.assertEqual(lawyer.contract("de", "Portaria n.º 1/2020"), "da Portaria n.º 1/2020")
+        self.assertEqual(lawyer.contract("a", "Código Civil"), "ao Código Civil")
+        self.assertEqual(lawyer.contract("a", "Constituição da República Portuguesa"), "à Constituição da República Portuguesa")
 
 
 class Pages(unittest.TestCase):
@@ -150,6 +206,7 @@ class Pages(unittest.TestCase):
         self.assertIn("Lei n.º 13/2023", now[0])
         self.assertIn("redação atual", now[0])
         self.assertIn("efeitos a 1 mai 2023", now[0])
+        self.assertRegex(now[0], r"<b>Alterado</b> pelo artigo 2\.º da <a [^>]+>Lei n\.º 13/2023</a>")
 
     def test_changes_page_and_follow_links(self):
         page = self.read("alteracoes.html")
@@ -197,6 +254,9 @@ class Pages(unittest.TestCase):
         self.assertTrue(ct.findall(ATOM + "entry"))
         content = ct.find(ATOM + "entry").find(ATOM + "content").text
         self.assertIn('href="../ct/', content)  # relative to the feed: no site address is set
+        for para in re.findall(r"<p>.*?</p>", content):
+            self.assertNotIn("<div", para)  # a block inside a paragraph is not valid HTML
+        self.assertEqual(ct.find(ATOM + "title").text, "Alterações ao Código do Trabalho · portugalean")
 
     def test_feed_ids_are_stable_across_builds(self):
         out = Path(tempfile.mkdtemp(prefix="portal-lawyer-2-")) / "lei"
@@ -213,6 +273,24 @@ class Pages(unittest.TestCase):
         self.assertIn('href="../cpc/1102.html#n-1"', page)
         self.assertIn('data-unit="dias"', page)
         self.assertIn("não calcula prazos", page)
+
+    def test_filters_are_an_asset_script(self):
+        for rel in ("alteracoes.html", "definicoes.html", "prazos/cpc.html"):
+            page = self.read(rel)
+            self.assertIn("assets/lawyer.js", page)
+            self.assertNotRegex(page, r"<script>(?!\s*</script>)", rel)
+        self.assertTrue((self.out / "assets" / "lawyer.js").exists())
+
+    def test_pending_repeals_unrelated_to_the_codes_are_folded(self):
+        pending = (self.corpus.full_report or {}).get("pending_repeals") or []
+        if not pending:
+            self.skipTest("no full report committed")
+        page = self.read("alteracoes.html")
+        section = page[page.index("Revogações que ainda não produziram efeitos"):]
+        cited, amended = lawyer.codes_acts(self.corpus)
+        unrelated = [p for p in pending if lawyer.act_key(lawyer.act_from_id(p["instrument"])) not in cited | amended]
+        if unrelated:
+            self.assertIn('<details class="lw-others">', section)
 
     def test_definitions_page(self):
         page = self.read("definicoes.html")
@@ -268,6 +346,28 @@ class WholeCorpus(unittest.TestCase):
             term = d["text"][d["start"]:d["end"]]
             self.assertLessEqual(len(term.split()), 12, term)
             self.assertRegex(term, r"^\w", term)
+
+    def test_time_limits_are_the_codes_own(self):
+        for h in self.limits:
+            self.assertEqual(h["article"]["body"], self.c.by_slug[h["code"]]["principal_body"], h["article"]["id"])
+        found = {(h["article"]["id"], h["unit"], h["value"]) for h in self.limits}
+        self.assertIn(("pt/dec-lei/47344/1966#b1/art-309", "anos", 20), found)
+        self.assertIn(("pt/dec-lei/47344/1966#b1/art-1083", "meses", 3), found)
+        self.assertIn(("pt/dec-lei/47344/1966#b1/art-1083", "dias", 8), found)
+
+    def test_acts_with_two_digit_years_in_the_catalog_are_found(self):
+        # The catalog writes "278/87"; the full report names "pt/dec-lei/278/1987".
+        for instrument in ("pt/dec-lei/278/1987", "pt/dec-lei/568/1999"):
+            row = lawyer.catalog_act(self.c, instrument)
+            if row is None and not any(r.get("numero") == instrument.split("/")[2] + "/" + instrument.split("/")[3][2:] for r in self.c.catalog.values()):
+                continue  # not consolidated by DRE in this snapshot
+            self.assertIsNotNone(row, instrument)
+
+    def test_known_definitions_of_contracts(self):
+        found = {(d["article"]["id"], d["text"][d["start"]:d["end"]]) for d in self.defs}
+        for aid, term in [("pt/dec-lei/47344/1966#b1/art-1022", "Locação"), ("pt/dec-lei/47344/1966#b1/art-1023", "arrendamento"),
+                          ("pt/dec-lei/47344/1966#b1/art-1023", "aluguer"), ("pt/lei/7/2009#b1/art-11", "Contrato de trabalho")]:
+            self.assertIn((aid, term), found)
 
     def test_known_time_limits(self):
         found = {(h["article"]["id"], h["unit"], h["value"]) for h in self.limits}
