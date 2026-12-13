@@ -165,8 +165,11 @@
         const f = t.forms.get(ix.code);
         if (t.kind === 'phrase') for (const s of f.sets) narrow(s);
         else narrow(f.set);
-        if (cand.size === 0) break;
+        if (cand && cand.size === 0) break;
       }
+      // Only phrases without a word of two letters ('"n.º 1"'): every article is a candidate,
+      // and the phrase is looked for in each text.
+      if (!cand) cand = new Set(ix.docs.map((d) => d.i));
       for (const i of cand) {
         const d = ix.docs[i];
         if (opts.inForce && d.status !== 'in_force') continue;
@@ -308,9 +311,15 @@
     try { indexes = await Promise.all(wanted.map(fetchCode)); } catch (_) { if (mine === seq) status.textContent = 'Não foi possível ler o índice. Tente de novo.'; return; }
     if (mine !== seq) return;
     const t0 = performance.now();
-    current = search(indexes, q, { inForce: vigor.checked });
-    shown = 0;
-    render();
+    try {
+      current = search(indexes, q, { inForce: vigor.checked });
+      shown = 0;
+      render();
+    } catch (err) {
+      // Never leave the page on "A carregar…": say what happened.
+      status.textContent = 'Não foi possível pesquisar esta expressão.';
+      return;
+    }
     const ms = performance.now() - t0;
     g.portalText.lastMs = ms;
     const n = current.hits.length;

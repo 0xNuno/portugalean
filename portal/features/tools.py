@@ -130,16 +130,24 @@ def wording(c, article_id: str) -> str:
     return "na redação dada " + by(act_designation(name, core.published(maker["amending_title"])))
 
 
+def unit_wording(red: str) -> str:
+    """The article's wording said of a unit: the act that last changed the article may not have
+    touched this número, so the citation says whose wording it is ('dada ao artigo pela …')."""
+    return red.replace("na redação dada ", "na redação dada ao artigo ", 1) if red else ""
+
+
 def citation(c, provision_id: str, with_wording: bool = False) -> str:
-    """'artigo 1083.º, n.º 2, alínea a), do Código Civil'. The wording is the article's: it is
-    offered for the article only, because the act that last changed the article may not have
-    touched the unit."""
+    """'artigo 1083.º, n.º 2, alínea a), do Código Civil', optionally with the article's present
+    wording ('…, na redação dada pela Lei n.º 13/2019, de 12 de fevereiro'; for a unit, '…, na
+    redação dada ao artigo pela …')."""
     article = c.article_of(provision_id)
     head = article_words(c, article)
     tail = where_of(c, article)
-    text = f"{head}, {unit_words(c, provision_id)}, {tail}" if provision_id != article else f"{head} {tail}"
-    if with_wording and provision_id == article and wording(c, article):
-        text += ", " + wording(c, article)
+    unit = provision_id != article
+    text = f"{head}, {unit_words(c, provision_id)}, {tail}" if unit else f"{head} {tail}"
+    red = wording(c, article) if with_wording else ""
+    if red:
+        text += ", " + (unit_wording(red) if unit else red)
     return text
 
 
@@ -322,10 +330,65 @@ def palette_data(c) -> dict:
     return {"pages": out}
 
 
+# Acts outside the nine codes that readers name by acronym or short name, which DRE's catalog
+# does not spell that way (checked in the catalog: LGT is Decreto-Lei n.º 398/98, EBF Decreto-Lei
+# n.º 215/89, RGIT approved by Lei n.º 15/2001). The rest come from the catalog's designations
+# ("Novo Regime do Arrendamento Urbano - NRAU").
+OUTSIDE_EXTRA = [
+    ("LGT", "decreto-lei", "398/98", ["Lei Geral Tributária"]),
+    ("EBF", "decreto-lei", "215/89", ["Estatuto dos Benefícios Fiscais"]),
+    ("RGIT", "lei", "15/2001", ["Regime Geral das Infrações Tributárias", "Regime Geral das Infracções Tributárias"]),
+    # One designation names both: "Códigos do Imposto Municipal sobre Imóveis - CIMI - e do …".
+    ("CIMI", "decreto-lei", "287/2003", ["Código do Imposto Municipal sobre Imóveis"]),
+    ("CIMT", "decreto-lei", "287/2003", ["Código do Imposto Municipal sobre as Transmissões Onerosas de Imóveis"]),
+]
+# A designation is a name readers type only when it is one: "Código dos Contratos Públicos",
+# not "Aprova o Código das Associações Mutualistas".
+NAME = re.compile(r"^(Código|Estatuto|Regime|Regulamento|Lei|Novo Regime) ")
+OUTSIDE_TIPOS = {"lei": "Lei", "decreto-lei": "Decreto-Lei", "lei-organica": "Lei Orgânica", "decreto-regulamentar": "Decreto Regulamentar"}
+ACRONYM = re.compile(r"(?:^| - )([A-Z][A-Z0-9]{2,7})(?= - |$)")
+
+
+def outside_acts(c) -> list[list[str]]:
+    """[label, query for Diplomas, names…] for acts outside the codes that a query may name by
+    acronym or name. An acronym or name a code answers to (CC, CPC, "Código Civil") is left
+    out, and so is an acronym that names several acts (CRC: Registo Civil and Comercial), whose
+    query is then the acronym itself."""
+    taken = {tools_fold(a) for s in c.slugs for a in [*core.ALIASES.get(s, [s]), core.code_name(c.by_slug[s])]}
+    found: dict[str, dict] = {}
+    for row in c.catalog.values():
+        if row.get("tipo") not in OUTSIDE_TIPOS or not row.get("numero") or not row.get("designacao"):
+            continue
+        for i, acr in enumerate(ACRONYM.findall(row["designacao"])):
+            entry = found.setdefault(acr, {"acts": set(), "names": set()})
+            entry["acts"].add(f"{OUTSIDE_TIPOS[row['tipo']]} n.º {row['numero']}")
+            name = row["designacao"].split(" - ")[0].strip()
+            if i == 0 and NAME.match(name):
+                entry["names"].add(name)
+    for acr, tipo, numero, names in OUTSIDE_EXTRA:
+        entry = found.setdefault(acr, {"acts": set(), "names": set()})
+        entry["acts"].add(f"{OUTSIDE_TIPOS[tipo]} n.º {numero}")
+        entry["names"].update(names)
+    out = []
+    for acr in sorted(found):
+        entry = found[acr]
+        if tools_fold(acr) in taken:
+            continue
+        names = sorted(n for n in entry["names"] if tools_fold(n) not in taken)
+        query = next(iter(entry["acts"])) if len(entry["acts"]) == 1 else acr
+        out.append([acr, query, acr, *names])
+    return out
+
+
+def tools_fold(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFD", text) if not 0x300 <= ord(ch) <= 0x36F).lower().strip()
+
+
 @F.page(order=40)
 def write(c, out: Path) -> None:
     (out / "pesquisa.html").write_text(search_page(c), encoding="utf-8")
     (out / "pasta.html").write_text(dossier_page(c), encoding="utf-8")
     (out / "data").mkdir(exist_ok=True)
     (out / "data" / "palette.json").write_text(json.dumps(palette_data(c), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (out / "data" / "outside.json").write_text(json.dumps({"acts": outside_acts(c)}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     write_text_index(c, out)

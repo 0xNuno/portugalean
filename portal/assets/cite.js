@@ -19,7 +19,8 @@
   const cite = (anchor, withWording) => {
     const unit = words(anchor);
     let text = unit ? `${data.art}, ${unit}, ${data.of}` : `${data.art} ${data.of}`;
-    if (withWording && !unit && data.red) text += `, ${data.red}`;
+    // The wording is the article's: for a unit, say so (tools.unit_wording).
+    if (withWording && data.red) text += `, ${unit ? data.red.replace('na redação dada ', 'na redação dada ao artigo ') : data.red}`;
     return text;
   };
   window.portalCite = { cite };
@@ -56,7 +57,7 @@
       code: data.code,
       key: data.key,
       anchor: anchor || '',
-      cite: cite(anchor, !anchor && wordingOn()),
+      cite: cite(anchor, wordingOn()),
       epi: data.epi,
       href: `${data.code}/${encodeURIComponent(data.key)}.html${anchor ? '#' + anchor : ''}`,
       text: unitText(anchor),
@@ -87,10 +88,16 @@
   const red = bar.querySelector('[data-red]');
   const citeText = bar.querySelector('.cite-text');
   const wordingOn = () => !!(red && red.checked);
+  const setWording = (on) => {
+    if (!red) return;
+    red.checked = on;
+    try { localStorage.setItem(RED_KEY, on ? '1' : '0'); } catch (_) { /* fine */ }
+    citeText.textContent = cite('', on);
+  };
   if (red) {
     try { red.checked = localStorage.getItem(RED_KEY) === '1'; } catch (_) { /* default off */ }
     const show = () => { citeText.textContent = cite('', wordingOn()); };
-    red.addEventListener('change', () => { try { localStorage.setItem(RED_KEY, red.checked ? '1' : '0'); } catch (_) { /* fine */ } show(); });
+    red.addEventListener('change', () => setWording(red.checked));
     show();
   }
   bar.querySelector('[data-copy="cite"]').addEventListener('click', (ev) => copyTo(ev.currentTarget, cite('', wordingOn())));
@@ -132,11 +139,19 @@
     menu.setAttribute('role', 'group');
     menu.setAttribute('aria-label', cite(anchor));
     const saved = pasta().has(id);
-    menu.innerHTML = `<p class="umenu-cite"></p>
+    // The same choice as the article's row: the article's present wording, said of the unit.
+    const redRow = data.red ? `<label class="umenu-red"><input type="checkbox" data-red-unit> na redação dada ao artigo ${data.red.replace('na redação dada ', '')}</label>` : '';
+    menu.innerHTML = `<p class="umenu-cite"></p>${redRow}
 <button type="button" class="tbtn" data-act="cite">Copiar citação</button>
 <button type="button" class="tbtn" data-act="link">Copiar ligação</button>
 <button type="button" class="tbtn" data-act="save">${saved ? 'Retirar da pasta' : 'Guardar na pasta'}</button>`;
-    menu.querySelector('.umenu-cite').textContent = cite(anchor);
+    const citeLine = menu.querySelector('.umenu-cite');
+    citeLine.textContent = cite(anchor, wordingOn());
+    const box = menu.querySelector('[data-red-unit]');
+    if (box) {
+      box.checked = wordingOn();
+      box.addEventListener('change', () => { setWording(box.checked); citeLine.textContent = cite(anchor, box.checked); });
+    }
     document.body.appendChild(menu);
     const r = btn.getBoundingClientRect();
     const w = Math.min(340, document.documentElement.clientWidth - 24);
@@ -146,7 +161,7 @@
     menu.addEventListener('click', async (ev) => {
       const b = ev.target.closest('button');
       if (!b) return;
-      if (b.dataset.act === 'cite') await copyTo(b, cite(anchor));
+      if (b.dataset.act === 'cite') await copyTo(b, cite(anchor, wordingOn()));
       if (b.dataset.act === 'link') await copyTo(b, link(anchor));
       if (b.dataset.act === 'save') {
         if (pasta().has(id)) { pasta().remove(id); flash(b, 'Retirado'); } else { pasta().add(item(anchor)); flash(b, 'Guardado'); }
@@ -154,7 +169,7 @@
       }
     });
     menu.addEventListener('keydown', (ev) => {
-      const items = [...menu.querySelectorAll('button')];
+      const items = [...menu.querySelectorAll('button, input')];
       const at = items.indexOf(document.activeElement);
       if (ev.key === 'Escape') { ev.preventDefault(); closeMenu(true); }
       if (ev.key === 'ArrowDown') { ev.preventDefault(); items[(at + 1) % items.length].focus(); }
