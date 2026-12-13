@@ -665,8 +665,8 @@ def pending_html(c, as_of: str) -> str:
         (mine if why else others).append(html_row)
     head = "<thead><tr><th>Efeitos</th><th>Diploma</th><th>Ainda citado (em todo o corpus)</th></tr></thead>"
     first = (f'<div class="tbl"><table>{head}<tbody>{"".join(mine)}</tbody></table></div>' if mine
-             else '<p class="meta">Nenhum destes diplomas é citado pelos nove códigos nem os alterou.</p>')
-    rest = (f'<details class="lw-others"><summary>Outros diplomas ({core.count(len(others))}), citados só por atos fora dos nove códigos</summary>'
+             else '<p class="meta">Nenhum destes diplomas é citado pelos {len(c.slugs)} códigos nem os alterou.</p>')
+    rest = (f'<details class="lw-others"><summary>Outros diplomas ({core.count(len(others))}), citados só por atos fora dos {len(c.slugs)} códigos</summary>'
             f'<div class="tbl"><table>{head}<tbody>{"".join(others)}</tbody></table></div></details>' if others else "")
     return f"""<section class="lw-sec"><h2>Revogações que ainda não produziram efeitos</h2>
   <p class="meta">Diplomas revogados com efeitos depois de {core.e(core.day(as_of))} que outros diplomas ainda citam, segundo o relatório sobre todo o corpus consolidado do DRE. Quando a revogação produzir efeitos, essas remissões passam a apontar para normas revogadas.</p>
