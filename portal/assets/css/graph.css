@@ -22,7 +22,7 @@ svg.pg { display: block; overflow: visible; font: 12px var(--sans); user-select:
 .pg-n.revoked circle, .pg-n.revoked rect { fill: var(--bad); }
 .pg-n.revoked text { fill: var(--bad); }
 .pg-n.missing circle { fill: #fff; stroke: var(--bad); stroke-dasharray: 2 2; }
-.pg-n.outside circle, .pg-n.outside rect { fill: #d3d2ce; }
+.pg-n.outside circle { fill: #d6d5d1; }
 .pg-n.outside text { fill: var(--muted); }
 .pg-n.act rect { fill: #fff; stroke: var(--link); stroke-width: 1.5; }
 .pg-n.act text { fill: var(--link); }
@@ -40,6 +40,22 @@ svg.pg { display: block; overflow: visible; font: 12px var(--sans); user-select:
 .pg-card .pg-bad, .gcard .pg-bad { display: inline; color: var(--bad); font: inherit; }
 .gcard .hint { color: #a9a8a3; }
 .pg-more { margin: 6px 0 0; }
+.pg-alt { display: none; }
+.pg-n.on .pg-alt, .pg-n:focus .pg-alt { display: inline; }
+.pg-g { font: 500 10.5px var(--sans); letter-spacing: .05em; text-transform: uppercase; fill: var(--muted); }
+.pg-hl .pg-g { opacity: .3; }
+.pg-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 10px 6px; font-size: 12.5px; color: var(--muted); }
+.pg-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pg-legend .pg-quiet { color: #a9a8a3; }
+.pg-k, .glegend i { display: inline-block; flex: none; }
+.pg-k.ln, .glegend .ln { width: 18px; height: 0; border-top: 2px solid #c9c8c3; }
+.pg-k.ln.x, .glegend .ln.x { border-color: var(--link); }
+.pg-k.ln.revoked, .glegend .ln.revoked { border-color: var(--bad); }
+.pg-k.ln.missing, .glegend .ln.missing { border-top: 2px dashed var(--bad); }
+.pg-k.dot, .glegend .dot { width: 8px; height: 8px; border-radius: 50%; background: #8f8e89; }
+.pg-k.dot.revoked, .glegend .dot.revoked { background: var(--bad); }
+.pg-k.dot.outside { background: #d3d2ce; }
+.pg-k.sq { width: 9px; height: 9px; border: 1.5px solid var(--link); border-radius: 2px; }
 
 /* ---- the article's block ---- */
 .gmini .pgraph-article { margin: 0 -8px; }
@@ -63,7 +79,7 @@ svg.pg { display: block; overflow: visible; font: 12px var(--sans); user-select:
 #gmsg { min-height: 0; margin: 0 0 10px; }
 #gmsg:empty { display: none; }
 #gmsg a { color: var(--link); }
-.gstage { position: relative; height: min(70vh, 680px); min-height: 420px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+.gstage { position: relative; transition: height .25s ease; height: min(70vh, 680px); min-height: 420px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
 #gmap { display: block; touch-action: none; transition: opacity .25s; cursor: grab; }
 #gmap.grabbing { cursor: grabbing; }
 #gmap.away { opacity: 0; pointer-events: none; }
@@ -85,8 +101,9 @@ svg.pg { display: block; overflow: visible; font: 12px var(--sans); user-select:
 .gf-depth button { border: 0; background: none; font: 500 13px var(--sans); color: var(--muted); padding: 5px 10px; border-radius: 5px; cursor: pointer; }
 .gf-depth button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15, 15, 15, .08); }
 .gf-depth button:focus-visible { outline: 2px solid var(--link); }
-.gf-graph { flex: 1; min-height: 0; padding: 4px 8px; }
-.gf-more { position: absolute; left: 14px; bottom: 8px; margin: 0; }
+.gf-graph { flex: none; padding: 4px 8px 8px; }
+.gf-more { margin: 4px 6px 0; }
+.gf-graph .pg-legend { margin: 6px 6px 0; }
 .gside { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 40px; }
 .gside section h2 { margin-top: 28px; }
 .gside li a { display: block; }
@@ -95,12 +112,6 @@ svg.pg { display: block; overflow: visible; font: 12px var(--sans); user-select:
 .gside .chip { margin-top: 3px; }
 .glegend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; font-size: 13px; color: var(--muted); }
 .glegend span { display: inline-flex; align-items: center; gap: 7px; }
-.glegend i { display: inline-block; }
-.glegend .dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(55, 53, 47, .68); }
-.glegend .dot.bad { background: var(--bad); }
-.glegend .ln { width: 18px; height: 0; border-top: 2px solid #c9c8c3; }
-.glegend .ln.x { border-color: var(--link); }
-.glegend .ln.bad { border-color: var(--bad); }
 .gnote { max-width: 680px; margin: 14px 0 0; }
 .gtable { margin-top: 28px; font-size: 14px; max-width: 820px; }
 .gtable summary { cursor: pointer; color: var(--muted); }

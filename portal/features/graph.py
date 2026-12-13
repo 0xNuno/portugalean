@@ -27,8 +27,8 @@ import features as F
 
 F.nav("ligacoes.html", "Ligações", order=20)
 F.tool("ligacoes.html", "Ligações", "O mapa das remissões entre os artigos dos códigos", 20, group="Ler")
-# The component is small and cached; other features (matérias) mount it on their own pages.
-F.script("graph.js", ("all",))
+# Only on the pages that draw a graph: articles, the map, and the subject pages (kinds of materias.py).
+F.script("graph.js", ("article", "graph", "materia", "materias"))
 F.script("ligacoes.js", ("graph",))
 
 # Contract statuses (see the spec of PortalGraph in assets/graph.js).
@@ -350,15 +350,12 @@ def code_data(g: Graph, slug: str) -> dict:
 
 # ---- pages ----------------------------------------------------------------------------------
 
-_graphs: dict[int, Graph] = {}
-
-
 def graph(c) -> Graph:
-    """One graph per corpus: article pages and the map page share it. The graph keeps its
-    corpus, so an id reused by a later corpus is not mistaken for this one."""
-    g = _graphs.get(id(c))
-    if g is None or g.c is not c:
-        g = _graphs[id(c)] = Graph(c)
+    """One graph per corpus, kept on the corpus: article pages and the map page share it, and
+    it goes when the corpus goes."""
+    g = getattr(c, "_portal_graph", None)
+    if g is None:
+        g = c._portal_graph = Graph(c)
     return g
 
 
@@ -401,7 +398,8 @@ def page(c, g: Graph, lay: dict) -> str:
     edges = len(g.edges)
     citations = sum(n for _, n in g.edges.values())
     across = sum(1 for s, t in g.edges if g.slug(s) != g.slug(t))
-    bad = sum(1 for st, _ in g.edges.values() if st != "ok")
+    revoked = sum(1 for st, _ in g.edges.values() if st == "revoked")
+    missing = sum(1 for st, _ in g.edges.values() if st == "missing")
     options = "".join(f'<option value="{core.e(s)}">{core.e(core.code_name(c.by_slug[s]))}</option>' for s in slugs)
 
     # The same numbers as a table: what the picture says, for screen readers and for the record.
@@ -423,7 +421,7 @@ def page(c, g: Graph, lay: dict) -> str:
     body = f"""<div class="gpage">
   <div class="ghead">
     <h1>Ligações</h1>
-    <p class="epi">Cada ponto é um artigo; cada linha, uma remissão de um artigo para outro. {core.count(len(g.nodes))} artigos ligados por {core.count(edges)} remissões ({core.count(citations)} citações), {core.count(across)} entre códigos diferentes, {core.count(bad)} para normas revogadas ou inexistentes.</p>
+    <p class="epi">Cada ponto é um artigo; cada linha, uma remissão de um artigo para outro. {core.count(len(g.nodes))} artigos ligados por {core.count(edges)} remissões ({core.count(citations)} citações), {core.count(across)} entre códigos diferentes, {core.count(revoked)} para normas revogadas e {core.count(missing)} para divisões que não existem.</p>
   </div>
   <form class="gbar" id="gbar" role="search" autocomplete="off">
     <div class="gfind">
@@ -434,7 +432,7 @@ def page(c, g: Graph, lay: dict) -> str:
     <label class="sr" for="gcode">Código</label>
     <select id="gcode"><option value="">Todos os códigos</option>{options}</select>
     <label class="gtoggle"><input type="checkbox" id="gcross"> Só entre códigos</label>
-    <label class="gtoggle"><input type="checkbox" id="gbad"> Só revogadas</label>
+    <label class="gtoggle"><input type="checkbox" id="gbad"> Só revogadas ou inexistentes</label>
   </form>
   <p class="meta" id="gmsg" aria-live="polite"></p>
   <div class="gstage" id="gstage">
@@ -453,10 +451,11 @@ def page(c, g: Graph, lay: dict) -> str:
     <span><i class="dot"></i>artigo: quanto maior, mais citado</span>
     <span><i class="ln"></i>remissão</span>
     <span><i class="ln x"></i>entre códigos</span>
-    <span><i class="ln bad"></i>para norma revogada ou inexistente</span>
-    <span><i class="dot bad"></i>artigo revogado</span>
+    <span><i class="ln revoked"></i>remissão para norma revogada</span>
+    <span><i class="ln missing"></i>para divisão que não existe</span>
+    <span><i class="dot revoked"></i>artigo revogado</span>
   </p>
-  <p class="meta gnote">Um clique num artigo mostra as suas ligações, com setas no sentido da remissão. Só entram os artigos dos códigos, não os dos diplomas que os aprovam, e só as remissões que o programa resolveu. Remissões para leis fora dos nove códigos ainda não estão aqui: o texto dessas leis ainda não está nos dados.</p>
+  <p class="meta gnote">Um clique num artigo mostra as suas ligações, com setas no sentido da remissão. Só entram os artigos dos códigos, não os dos diplomas que os aprovam, e só as remissões que o programa resolveu. Remissões para leis fora dos {len(c.slugs)} códigos ainda não estão aqui: o texto dessas leis ainda não está nos dados.</p>
   {table}
 </div>"""
     return core.frame("Ligações", body, "", here="ligacoes.html", kind="graph")

@@ -111,12 +111,16 @@ class PortalGraph(unittest.TestCase):
     def test_the_map_page_counts_what_the_data_holds(self):
         text = (self.out / "ligacoes.html").read_text(encoding="utf-8")
         self.assertIn(f"{len(self.map['nodes'])} artigos ligados por {len(self.map['edges'])} remissões", text)
-        bad = sum(1 for e in self.map["edges"] if e[2])
-        self.assertIn(f"{bad} para normas revogadas ou inexistentes", text)
+        revoked = sum(1 for e in self.map["edges"] if e[2] == 1)
+        missing = sum(1 for e in self.map["edges"] if e[2] == 2)
+        self.assertIn(f"{revoked} para normas revogadas e {missing} para divisões que não existem", text)
+        self.assertIn(f"fora dos {len(self.corpus.slugs)} códigos", text)
         self.assertIn('src="assets/ligacoes.js"', text)
         self.assertIn('href="ligacoes.html" aria-current="page"', text)
-        # The component is on every page, so other features can mount it on theirs.
-        self.assertIn('src="assets/graph.js"', (self.out / "index.html").read_text(encoding="utf-8"))
+        # The component only where a graph is drawn: articles, the map, the subject pages.
+        self.assertNotIn("graph.js", (self.out / "index.html").read_text(encoding="utf-8"))
+        self.assertIn('src="../assets/graph.js"', self.page("cc", "2192"))
+        self.assertIn("graph.js", features.scripts_for("materia"))
         self.assertTrue((self.out / "assets/graph.js").exists())
         self.assertIn(".pg-n", (self.out / "assets/style.css").read_text(encoding="utf-8"))
 
@@ -161,7 +165,9 @@ class PortalGraph(unittest.TestCase):
           same: JSON.stringify(a.nodes.map((n) => [n.x, n.y])) === JSON.stringify(b.nodes.map((n) => [n.x, n.y])),
           focus: [at['cc/1083'].x, at['cc/1083'].y],
           x: Object.fromEntries(a.nodes.map((n) => [n.id, n.x])),
-          inside: a.nodes.every((n) => n.x >= 0 && n.x <= 640 && n.y >= 0 && n.y <= 360),
+          inside: a.nodes.every((n) => n.x >= 0 && n.x <= a.width && n.y >= 0 && n.y <= a.height),
+          middle: [a.width / 2, a.height / 2],
+          zoom: a.z, pixels: a.pixelHeight, view: a.view,
           labels: a.nodes.filter((n) => n.box).length,
           hood: hood.data.nodes.map((n) => [n.id, n.href, n.label]).sort(),
           edges: hood.data.edges,
@@ -170,14 +176,65 @@ class PortalGraph(unittest.TestCase):
         out = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
         self.assertTrue(out["same"])
         self.assertTrue(out["inside"])
-        self.assertEqual(out["focus"], [320, 180])
+        self.assertEqual(out["focus"], out["middle"])
+        middle = out["middle"][0]
         for citer in ("cc/1085", "cirs/144-B"):
-            self.assertLess(out["x"][citer], 320, citer)
+            self.assertLess(out["x"][citer], middle, citer)
         for cited in ("cc/1072", "act/x"):
-            self.assertGreater(out["x"][cited], 320, cited)
+            self.assertGreater(out["x"][cited], middle, cited)
+        # Six nodes are drawn larger, and the frame is cut to them.
+        self.assertGreater(out["zoom"], 1)
+        self.assertLessEqual(out["pixels"], 360)
+        self.assertAlmostEqual(out["pixels"], out["view"]["h"] * out["zoom"], delta=1)
         self.assertEqual(out["labels"], 6)
         self.assertEqual(out["hood"], [["cc/1", "cc/1.html", "CC 1.º"], ["cc/144-B", "cc/144-B.html", "CC 144.º-B"]])
         self.assertEqual(out["edges"], [{"source": "cc/1", "target": "cc/144-B", "status": "ok", "n": 2}])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_large_subject_graph_is_clustered_and_its_labels_do_not_collide(self):
+        # The shape of a Matérias graph: two groups of articles, neighbours outside the subject,
+        # acts outside the codes; 150 articles, more than can all carry a label.
+        nodes, edges = [], []
+        for i in range(150):
+            group = "Do processo de execução" if i < 90 else "Disposições gerais" if i < 120 else "Fora desta matéria"
+            nodes.append({"id": f"cpc/{700 + i}", "label": f"CPC {700 + i}.º", "kind": "article", "code": "cpc", "group": group, "status": "in_force"})
+            if i:
+                edges.append({"source": f"cpc/{700 + i}", "target": f"cpc/{700 + (i * 7) % i}", "status": "ok"})
+        for j in range(4):
+            nodes.append({"id": f"act/{j}", "label": f"Lei n.º {j + 1}/2006", "kind": "act", "href": "https://diariodarepublica.pt/x", "status": "outside", "group": "Diplomas"})
+            edges.append({"source": f"cpc/{710 + j}", "target": f"act/{j}", "status": "ok"})
+        script = f"""
+        import {{ readFileSync }} from 'node:fs';
+        globalThis.window = globalThis;
+        (0, eval)(readFileSync({json.dumps(str(PORTAL / 'assets/graph.js'))}, 'utf8'));
+        const L = PortalGraph.layout({json.dumps({"nodes": nodes, "edges": edges}, ensure_ascii=False)}, {{ width: 680, height: 440 }});
+        const boxes = L.nodes.filter((n) => n.box).map((n) => n.box).concat(L.groups);
+        let overlaps = 0;
+        for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++) {{
+          const p = boxes[a], q = boxes[b];
+          if (p.x < q.x + q.w - 0.5 && p.x + p.w > q.x + 0.5 && p.y < q.y + q.h - 0.5 && p.y + p.h > q.y + 0.5) overlaps++;
+        }}
+        const inner = L.nodes.filter((n) => n.group !== 'Fora desta matéria' && n.kind !== 'act');
+        const cx = inner.reduce((s, n) => s + n.x, 0) / inner.length, cy = inner.reduce((s, n) => s + n.y, 0) / inner.length;
+        const dist = (n) => Math.hypot(n.x - cx, n.y - cy);
+        const outside = L.nodes.filter((n) => n.group === 'Fora desta matéria');
+        console.log(JSON.stringify({{
+          overlaps,
+          labelled: L.nodes.filter((n) => n.box).length, unlabeled: L.unlabeled, total: L.nodes.length,
+          groups: L.groups.map((g) => g.text).sort(),
+          ring: Math.min(...outside.map(dist)) > inner.map(dist).sort((a, b) => a - b)[Math.floor(inner.length * 0.8)],
+          actsRight: Math.min(...L.nodes.filter((n) => n.kind === 'act').map((n) => n.x)) > Math.max(...L.nodes.filter((n) => n.kind !== 'act').map((n) => n.x)),
+          inside: L.nodes.every((n) => n.x >= 0 && n.x <= L.width && n.y >= 0 && n.y <= L.height),
+        }}));
+        """
+        out = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(out["overlaps"], 0)
+        self.assertLess(out["labelled"], out["total"])
+        self.assertEqual(out["labelled"] + out["unlabeled"], out["total"])
+        self.assertEqual(out["groups"], ["Diplomas", "Disposições gerais", "Do processo de execução"])
+        self.assertTrue(out["ring"])
+        self.assertTrue(out["actsRight"])
+        self.assertTrue(out["inside"])
 
     def test_the_component_script_names_no_other_host(self):
         for name in ("graph.js", "ligacoes.js"):
