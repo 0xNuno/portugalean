@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Subject (matéria)",
- "description": "The law of one subject, gathered across the codes and other acts: datasets/subjects/<slug>.json. Seeded by portal/subjects_seed.py; every entry says whether a rule (seed) or a lawyer (jurista) put it there.",
+ "description": "The law of one subject, gathered across the codes and other acts: datasets/subjects/<slug>.json, made by portal/subjects_seed.py from datasets/subjects/definitions/<slug>.json and corrected by lawyers. Every entry says who put it there. No counts are stored: the page computes them from the database.",
  "type": "object",
  "additionalProperties": false,
  "required": [
@@ -11,6 +11,7 @@
   "as_of",
   "seed",
   "code_sections",
+  "code_ranges",
   "code_articles",
   "acts",
   "related_by_title",
@@ -25,88 +26,68 @@
    "type": "string"
   },
   "scope": {
-   "type": "string",
-   "description": "One paragraph: what the subject covers"
+   "type": "string"
   },
   "as_of": {
    "type": "string",
    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-   "description": "Snapshot the seed was made from"
+   "description": "Snapshot the file was made from"
   },
   "seed": {
    "type": "object",
    "additionalProperties": false,
    "required": [
     "generator",
-    "spec"
+    "definition",
+    "epigrafes",
+    "keywords",
+    "exclude"
    ],
    "properties": {
     "generator": {
      "type": "string"
     },
-    "spec": {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "sections",
-      "epigrafes",
-      "keywords"
-     ],
-     "properties": {
-      "sections": {
-       "type": "array",
-       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-         "code",
-         "epigrafe"
-        ],
-        "properties": {
-         "code": {
-          "type": "string"
-         },
-         "epigrafe": {
-          "type": "string"
-         }
-        }
-       }
-      },
-      "epigrafes": {
-       "type": "array",
-       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-         "code",
-         "words"
-        ],
-        "properties": {
-         "code": {
-          "type": "string"
-         },
-         "words": {
-          "type": "array",
-          "items": {
-           "type": "string"
-          }
-         }
-        }
-       }
-      },
-      "keywords": {
-       "type": "array",
-       "items": {
+    "definition": {
+     "type": "string"
+    },
+    "epigrafes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "code",
+       "words"
+      ],
+      "properties": {
+       "code": {
         "type": "string"
+       },
+       "words": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
        }
       }
+     }
+    },
+    "keywords": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "exclude": {
+     "type": "array",
+     "items": {
+      "type": "string"
      }
     }
    }
   },
   "code_sections": {
    "type": "array",
-   "description": "Sections of a code (any container: livro, título, capítulo, secção…); the page lists their articles from the database",
    "items": {
     "type": "object",
     "additionalProperties": false,
@@ -135,7 +116,7 @@
      },
      "epigrafe": {
       "type": "string",
-      "description": "Used to find the section again if its id changes"
+      "description": "Finds the section again if its id changes"
      },
      "provenance": {
       "type": "object",
@@ -143,27 +124,23 @@
       "required": [
        "source"
       ],
-      "description": "seed: rule and detail are required; jurista: by and date are required",
+      "description": "definicao: proposed in the subject's definition; seed: an automatic rule (rule required); jurista: by and date required",
       "properties": {
        "source": {
         "enum": [
+         "definicao",
          "seed",
          "jurista"
         ]
        },
        "rule": {
         "enum": [
-         "section",
          "epigrafe",
          "cited",
          "amended",
          "budget",
          "title"
         ]
-       },
-       "detail": {
-        "type": "string",
-        "description": "The rule, in words, as the page shows it"
        },
        "by": {
         "type": "string"
@@ -177,7 +154,79 @@
        },
        "was": {
         "type": "object",
-        "description": "The seed provenance the lawyer confirmed"
+        "description": "The provenance the lawyer confirmed"
+       }
+      }
+     }
+    }
+   }
+  },
+  "code_ranges": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "code",
+     "from",
+     "to",
+     "provenance"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^rng:[a-z]+/"
+     },
+     "code": {
+      "type": "string"
+     },
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "source"
+      ],
+      "description": "definicao: proposed in the subject's definition; seed: an automatic rule (rule required); jurista: by and date required",
+      "properties": {
+       "source": {
+        "enum": [
+         "definicao",
+         "seed",
+         "jurista"
+        ]
+       },
+       "rule": {
+        "enum": [
+         "epigrafe",
+         "cited",
+         "amended",
+         "budget",
+         "title"
+        ]
+       },
+       "by": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+       },
+       "note": {
+        "type": "string"
+       },
+       "was": {
+        "type": "object",
+        "description": "The provenance the lawyer confirmed"
        }
       }
      }
@@ -204,8 +253,7 @@
       "type": "string"
      },
      "article": {
-      "type": "string",
-      "description": "Article key as in the portal's addresses: '1083', '10-A'"
+      "type": "string"
      },
      "provenance": {
       "type": "object",
@@ -213,27 +261,23 @@
       "required": [
        "source"
       ],
-      "description": "seed: rule and detail are required; jurista: by and date are required",
+      "description": "definicao: proposed in the subject's definition; seed: an automatic rule (rule required); jurista: by and date required",
       "properties": {
        "source": {
         "enum": [
+         "definicao",
          "seed",
          "jurista"
         ]
        },
        "rule": {
         "enum": [
-         "section",
          "epigrafe",
          "cited",
          "amended",
          "budget",
          "title"
         ]
-       },
-       "detail": {
-        "type": "string",
-        "description": "The rule, in words, as the page shows it"
        },
        "by": {
         "type": "string"
@@ -247,7 +291,7 @@
        },
        "was": {
         "type": "object",
-        "description": "The seed provenance the lawyer confirmed"
+        "description": "The provenance the lawyer confirmed"
        }
       }
      }
@@ -277,7 +321,7 @@
        "string",
        "null"
       ],
-      "description": "Key in DRE's catalog of consolidated acts; null when DRE does not consolidate the act"
+      "description": "Key in DRE's catalog; null when DRE does not consolidate the act"
      },
      "tipo": {
       "type": [
@@ -289,8 +333,17 @@
       "type": "string"
      },
      "role": {
-      "type": "string",
-      "description": "regime geral, regulamentação, norma do OE, regime transitório, alteração, citado, outro"
+      "enum": [
+       "regime geral",
+       "procedimento",
+       "regulamentação",
+       "regime conexo",
+       "regime transitório",
+       "norma do OE",
+       "citado",
+       "alteração",
+       "outro"
+      ]
      },
      "provenance": {
       "type": "object",
@@ -298,27 +351,23 @@
       "required": [
        "source"
       ],
-      "description": "seed: rule and detail are required; jurista: by and date are required",
+      "description": "definicao: proposed in the subject's definition; seed: an automatic rule (rule required); jurista: by and date required",
       "properties": {
        "source": {
         "enum": [
+         "definicao",
          "seed",
          "jurista"
         ]
        },
        "rule": {
         "enum": [
-         "section",
          "epigrafe",
          "cited",
          "amended",
          "budget",
          "title"
         ]
-       },
-       "detail": {
-        "type": "string",
-        "description": "The rule, in words, as the page shows it"
        },
        "by": {
         "type": "string"
@@ -332,20 +381,16 @@
        },
        "was": {
         "type": "object",
-        "description": "The seed provenance the lawyer confirmed"
+        "description": "The provenance the lawyer confirmed"
        }
       }
-     },
-     "evidence": {
-      "type": "object",
-      "description": "What the rule saw: the articles, a quote, dates"
      }
     }
    }
   },
   "related_by_title": {
    "type": "array",
-   "description": "Acts whose catalog title or summary contains a keyword. Never part of the regime until a lawyer confirms one.",
+   "description": "Acts whose catalog summary contains a keyword. Never part of the regime until a lawyer confirms one.",
    "items": {
     "type": "object",
     "additionalProperties": false,
@@ -383,27 +428,23 @@
       "required": [
        "source"
       ],
-      "description": "seed: rule and detail are required; jurista: by and date are required",
+      "description": "definicao: proposed in the subject's definition; seed: an automatic rule (rule required); jurista: by and date required",
       "properties": {
        "source": {
         "enum": [
+         "definicao",
          "seed",
          "jurista"
         ]
        },
        "rule": {
         "enum": [
-         "section",
          "epigrafe",
          "cited",
          "amended",
          "budget",
          "title"
         ]
-       },
-       "detail": {
-        "type": "string",
-        "description": "The rule, in words, as the page shows it"
        },
        "by": {
         "type": "string"
@@ -417,7 +458,7 @@
        },
        "was": {
         "type": "object",
-        "description": "The seed provenance the lawyer confirmed"
+        "description": "The provenance the lawyer confirmed"
        }
       }
      }
@@ -426,7 +467,7 @@
   },
   "withdrawn": {
    "type": "array",
-   "description": "Entries a lawyer withdrew; reseeding does not bring them back",
+   "description": "Entries a lawyer withdrew; regenerating does not bring them back",
    "items": {
     "type": "object",
     "additionalProperties": false,

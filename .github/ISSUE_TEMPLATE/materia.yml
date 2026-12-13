@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Pode escrever em português.** Cada matéria do portal começa com uma lista gerada automaticamente, por regras que a página mostra. Um jurista que confirma uma entrada torna-a uma entrada «jurista», com o nome e a data que indicar abaixo; uma entrada retirada deixa de aparecer e não volta quando a lista for gerada de novo. O responsável do projeto junta a sua leitura ao ficheiro `datasets/subjects/<matéria>.json` com `portal/subjects_seed.py apply`.
+        **Pode escrever em português.** Cada matéria do portal parte de uma definição escrita por uma pessoa e de regras automáticas; a página diz de onde vem cada entrada. Um jurista que confirma uma entrada torna-a uma entrada «jurista», com o nome e a data que indicar abaixo; uma entrada retirada deixa de aparecer e não volta quando a lista for gerada de novo. O responsável do projeto junta a sua leitura ao ficheiro `datasets/subjects/<matéria>.json` com `portal/subjects_seed.py apply`.
 
         Nada foi enviado pelo site: só o que submeter aqui fica registado. The block at the end identifies the subject and the entry; please leave it as it is.
   - type: input
@@ -41,9 +41,11 @@ body:
       label: Role in the subject / Papel na matéria
       options:
         - regime geral
+        - procedimento
         - regulamentação
-        - norma do OE
+        - regime conexo
         - regime transitório
+        - norma do OE
         - alteração
         - outro
     validations:
