@@ -1,21 +1,32 @@
 #!/usr/bin/env python3
-"""Seed the subject files (datasets/subjects/<slug>.json) from a short spec, and merge the
+"""Make the subject files (datasets/subjects/<slug>.json) from their definitions, and merge the
 readings lawyers send through the issue form into them.
 
-A subject (matéria) gathers the law of one subject across the codes and other acts. The first
-list is made here, by rules anyone can rerun, and every entry says which rule produced it:
+A subject (matéria) gathers the law of one subject across the codes and other acts. Its
+definition, datasets/subjects/definitions/<slug>.json (schemas/subject_definition.schema.json),
+is written by a person and proposes the core of the regime:
 
-- section   the articles of a section of a code, found by its heading in DRE's structure;
+- acts by kind and number, each with a role (regime geral, procedimento, regulamentação…) and
+  words its summary in DRE's catalog must contain; an act the catalog lacks, or whose summary
+  does not confirm the subject, stops the run: nothing is written that the catalog does not say;
+- sections of the codes, by their heading in DRE's structure, and ranges of articles, which
+  may also name words every article in the range must contain.
+
+Those entries are marked `"source": "definicao"`: proposed, to be confirmed by lawyers. Around
+them, rules add entries marked `"source": "seed"` (automatic), each naming its rule:
+
 - epigrafe  articles of a code whose heading contains one of the given words;
-- cited     acts that those articles cite, found in DRE's catalog by number or by name;
+- cited     acts that the subject's articles cite, found in DRE's catalog by number or by name;
 - amended   acts in DRE's catalog that amended those articles (DRE's history notes); an act
-            whose catalog designation is a State Budget law becomes a "norma do OE";
-- title     acts whose catalog title or summary contains a keyword. Word matches are noisy
-            ("renda" also finds electricity concession rents), so they are kept apart, in
-            `related_by_title`, and never mixed with the rest.
+            whose catalog designation is a State Budget law is marked budget, a "norma do OE";
+- title     acts whose catalog summary contains a keyword, unless it contains an excluded
+            phrase. Word matches are noisy, so they are kept apart, in `related_by_title`.
+
+The files hold no counts: how many articles an act cited or amended is computed by the page
+from the database (`evidence`), so a new snapshot cannot leave a stale number behind.
 
 A lawyer's confirmation turns an entry into `"source": "jurista"`; a withdrawal moves it to
-`withdrawn`. Reseeding keeps both: it adds and drops only seed entries.
+`withdrawn`. Regenerating keeps both.
 
 usage: python3 portal/subjects_seed.py [--db build/ptlaw.sqlite] [--as-of YYYY-MM-DD] [--check]
        python3 portal/subjects_seed.py apply ISSUE.md --by "Nome" --date YYYY-MM-DD [--act KEY] [--role ROLE]
@@ -35,66 +46,23 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(ROOT))
 import build as core  # noqa: E402
-from features.common import KINDS, NAMED, acts, fold, full_year  # noqa: E402
+from features.common import KINDS, NAMED, fold, full_year  # noqa: E402
 
 SUBJECTS = ROOT / "datasets" / "subjects"
+DEFINITIONS = SUBJECTS / "definitions"
 GENERATOR = "portal/subjects_seed.py"
 
-# The short specs. Section headings are matched whole (after folding case and accents);
-# heading words and keywords are matched as whole words, singular or plural.
-SPECS = [
-    {
-        "slug": "arrendamento-urbano",
-        "title": "Arrendamento urbano",
-        "scope": "O contrato de arrendamento de prédios urbanos, para habitação e para outros fins: celebração, renda, obras, transmissão, cessação e despejo, e as regras fiscais e processuais que lhe dizem respeito.",
-        "sections": [{"code": "cc", "epigrafe": "Arrendamento de prédios urbanos"}],
-        "epigrafes": [{"code": "cc", "words": ["arrendamento"]}, {"code": "cpc", "words": ["arrendada", "arrendado", "despejo"]}],
-        "keywords": ["arrendamento urbano", "NRAU", "renda", "arrendatário", "senhorio", "despejo", "Balcão Nacional do Arrendamento"],
-    },
-    {
-        "slug": "despedimento",
-        "title": "Despedimento e cessação do contrato de trabalho",
-        "scope": "A cessação do contrato de trabalho: caducidade, revogação, despedimento por facto imputável ao trabalhador, coletivo, por extinção do posto de trabalho e por inadaptação, resolução e denúncia pelo trabalhador, ilicitude e compensações.",
-        "sections": [{"code": "ct", "epigrafe": "Cessação de contrato de trabalho"}],
-        "epigrafes": [{"code": "ct", "words": ["despedimento"]}],
-        "keywords": ["despedimento", "cessação do contrato de trabalho", "fundo de compensação do trabalho", "desemprego"],
-    },
-    {
-        "slug": "irs-rendimentos-prediais",
-        "title": "IRS: rendimentos prediais (categoria F)",
-        "scope": "A tributação em IRS das rendas e outros rendimentos de prédios: o que são rendimentos da categoria F, como se determina o rendimento e que deduções se admitem.",
-        "sections": [{"code": "cirs", "epigrafe": "Rendimentos prediais"}],
-        "epigrafes": [{"code": "cirs", "words": ["categoria F"]}],
-        "keywords": ["rendimentos prediais", "categoria F", "imposto sobre o rendimento das pessoas singulares", "IRS"],
-    },
-    {
-        "slug": "processo-executivo",
-        "title": "Processo executivo",
-        "scope": "A ação executiva: títulos executivos, execução para pagamento de quantia certa, para entrega de coisa certa e para prestação de facto, penhora, oposição, venda e extinção da execução.",
-        "sections": [{"code": "cpc", "epigrafe": "Do processo de execução"}],
-        "epigrafes": [],
-        "keywords": ["processo executivo", "ação executiva", "agente de execução", "execuções", "penhora", "título executivo", "injunção"],
-    },
-]
-
 # Catalog types that are acts of personnel or administration (appointments, praise, notices):
-# a keyword in their titles says nothing about the law of a subject.
+# a keyword in their summaries says nothing about the law of a subject.
 NOT_NORMATIVE = {"aviso", "aviso-extrato", "despacho-extrato", "louvor", "louvor-extracto", "alvara-extrato", "edital", "deliberacao-extrato", "regulamento-extrato", "declaracao-extrato", "mapa-oficial"}
 CITED = {"external_named", "not_ingested", "historical"}
 BUDGET = re.compile(r"\borcamento do estado\b")
-
-RULES = {
-    "section": "artigos de {where}, na estrutura do texto consolidado do DRE",
-    "epigrafe": "artigo do {code} com {words} na epígrafe",
-    "cited": "citado por {n} {articles} desta matéria",
-    "amended": "alterou {n} {articles} desta matéria (notas de alteração do DRE)",
-    "budget": "lei do Orçamento do Estado que alterou {n} {articles} desta matéria",
-    "title": "o título ou o sumário no catálogo do DRE contém {words}",
-}
+ROLES = ["regime geral", "procedimento", "regulamentação", "regime conexo", "regime transitório", "norma do OE", "citado", "alteração", "outro"]
+LISTS = ("code_sections", "code_ranges", "code_articles", "acts", "related_by_title")
 
 
 def words_pattern(words: list[str]) -> re.Pattern:
-    """Whole words, folded, singular or plural ('renda' finds 'rendas', not 'rendimento')."""
+    """Whole words or phrases, folded, singular or plural ('renda' finds 'rendas', not 'rendimento')."""
     alts = "|".join(re.escape(fold(w)) + r"(?:s|es)?" for w in sorted(words, key=len, reverse=True))
     return re.compile(rf"(?<![a-z0-9])(?:{alts})(?![a-z0-9])")
 
@@ -102,10 +70,6 @@ def words_pattern(words: list[str]) -> re.Pattern:
 def quoted(words: list[str]) -> str:
     items = [f"«{w}»" for w in words]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " ou " + items[-1]
-
-
-def plural(n: int, one: str, many: str) -> str:
-    return one if n == 1 else many
 
 
 def instrument_of(row: dict) -> str | None:
@@ -119,24 +83,43 @@ def act_name(row: dict) -> str:
     return row.get("titulo") or row.get("designacao") or row["key"]
 
 
+def summary(row: dict) -> str:
+    return fold(f"{row.get('designacao') or ''} {row.get('titulo') or ''}")
+
+
 class Finder:
-    """Acts of DRE's catalog from how the codes name them: by kind and number, or by name
-    ('Código das Sociedades Comerciais', the part of the designation before ' - ')."""
+    """Acts of DRE's catalog from how a text names them: by kind and number (two- or
+    four-digit year: the catalog writes '480/99'), or by the name before ' - ' in the
+    designation ('Código das Sociedades Comerciais')."""
 
     def __init__(self, c: core.Corpus):
-        self.acts = acts(c)
+        self.by_number: dict[tuple[str, str], dict] = {}
         self.by_name: dict[str, list[dict]] = defaultdict(list)
-        for row in c.catalog.values():
+        for row in sorted(c.catalog.values(), key=lambda r: (r["tipo"], r["key"])):
+            if row.get("numero"):
+                self.by_number.setdefault((row["tipo"], full_year(row["numero"]).lower()), row)
             for name in {(row.get("designacao") or "").split(" - ")[0], row.get("titulo") or ""}:
                 if name.strip():
                     self.by_name[fold(name).strip()].append(row)
 
+    def number(self, tipo: str, numero: str) -> dict | None:
+        return self.by_number.get((tipo, full_year(numero).lower()))
+
     def find(self, text: str | None) -> dict | None:
-        row = self.acts.find(text)
-        if row or not text:
-            return row
+        if not text:
+            return None
+        m = NAMED.search(text)
+        if m:
+            tipo = next(t for k, t in KINDS if re.fullmatch(k, fold(m.group("kind")), re.I))
+            return self.number(tipo, m.group("num"))
         rows = self.by_name.get(fold(text).strip(), [])
         return rows[0] if len(rows) == 1 else None  # two acts of the same name: no guess
+
+
+def finder(c: core.Corpus) -> Finder:
+    if getattr(c, "_subject_finder", None) is None:
+        c._subject_finder = Finder(c)
+    return c._subject_finder
 
 
 def number_key(text: str) -> str | None:
@@ -148,11 +131,6 @@ def number_key(text: str) -> str | None:
     return f"{tipo} {full_year(m.group('num')).lower()}"
 
 
-def section_label(c: core.Corpus, p: dict) -> str:
-    inst = c.instruments[p["instrument_id"]]
-    return f"«{p['label']} · {core.clean_epigrafe(p['epigrafe'])}» do {core.code_name(inst)}"
-
-
 def find_section(c: core.Corpus, code: str, epigrafe: str) -> dict:
     inst = c.by_slug.get(code)
     if not inst:
@@ -160,7 +138,7 @@ def find_section(c: core.Corpus, code: str, epigrafe: str) -> dict:
     want = fold(epigrafe).strip()
     found = [p for p in c.provisions.values() if p["instrument_id"] == inst["id"] and p["kind"] in core.CONTAINERS and fold(core.clean_epigrafe(p["epigrafe"])).strip() == want]
     if len(found) != 1:
-        raise SystemExit(f"subjects: {len(found)} sections of {code} headed {epigrafe!r}; the spec must name exactly one")
+        raise SystemExit(f"subjects: {len(found)} sections of {code} headed {epigrafe!r}; the definition must name exactly one")
     return found[0]
 
 
@@ -177,120 +155,172 @@ def section_articles(c: core.Corpus, section_id: str) -> list[dict]:
     return sorted(out, key=lambda a: a["ord"])
 
 
-def seed(c: core.Corpus, spec: dict) -> dict:
-    """The seed entries of one subject, from the database alone."""
-    sections, articles, members = [], [], []
-    for s in spec["sections"]:
-        p = find_section(c, s["code"], s["epigrafe"])
-        arts = section_articles(c, p["id"])
-        members += arts
-        sections.append({
-            "id": f"sec:{s['code']}:{p['id'].split('#', 1)[1]}",
-            "code": s["code"], "section": p["id"], "label": p["label"], "epigrafe": core.clean_epigrafe(p["epigrafe"]),
-            "provenance": {"source": "seed", "rule": "section", "detail": RULES["section"].format(where=section_label(c, p))},
-        })
-    inside = {a["id"] for a in members}
-    for rule in spec["epigrafes"]:
-        inst = c.by_slug[rule["code"]]
-        pattern = words_pattern(rule["words"])
-        for a in c.articles[inst["id"]]:
-            if a["id"] in inside or a["body"] != inst["principal_body"] or not pattern.search(fold(core.clean_epigrafe(a["epigrafe"]))):
-                continue
-            inside.add(a["id"])
-            members.append(a)
-            articles.append({
-                "id": f"art:{rule['code']}/{core.article_key(inst, a['id'])}",
-                "code": rule["code"], "article": core.article_key(inst, a["id"]),
-                "provenance": {"source": "seed", "rule": "epigrafe", "detail": RULES["epigrafe"].format(code=rule["code"].upper(), words=quoted(rule["words"]))},
-            })
+def range_articles(c: core.Corpus, code: str, first: str, last: str) -> list[dict] | None:
+    """The articles of a code's own body from `first` to `last`, in document order; None if
+    either end is not in the database."""
+    inst = c.by_slug.get(code)
+    if not inst:
+        return None
+    body = f"{inst['id']}#b{inst['principal_body']}/art-"
+    a, b = c.provisions.get(body + first), c.provisions.get(body + last)
+    if not a or not b or a["ord"] > b["ord"]:
+        return None
+    return [p for p in c.articles[inst["id"]] if p["body"] == inst["principal_body"] and a["ord"] <= p["ord"] <= b["ord"]]
 
-    finder = Finder(c)
-    codes = {iid for iid in c.instruments}
-    # Acts cited by the articles: by number (Acts.find) or by the name the text gives.
-    cited: dict[str, dict] = {}
-    for a in members:
-        for ref in c.outgoing.get(a["id"], []):
-            if ref["status"] not in CITED or (ref["target_instrument"] in codes):
+
+def text_of(a: dict) -> str:
+    return fold(f"{core.clean_epigrafe(a['epigrafe'])} {core.plain(a['text'] or '')}")
+
+
+def evidence(c: core.Corpus, members: list[str]) -> dict[str, dict]:
+    """For every act the subject's articles cite or that amended them: which articles, and the
+    dates of the amendments. Keyed by entry id ('act:lei/2006-34578375', 'cited:decreto-lei 26/1999').
+    Shared by the seed (to pick acts) and the page (to count them), so both say the same."""
+    find = finder(c)
+    codes = set(c.instruments)
+    out: dict[str, dict] = {}
+
+    def entry(ident: str) -> dict:
+        return out.setdefault(ident, {"cited": [], "amended": [], "dates": set(), "row": None, "name": "", "quote": ""})
+
+    for aid in members:
+        for ref in c.outgoing.get(aid, []):
+            if ref["status"] not in CITED or ref["target_instrument"] in codes:
                 continue
             text = ref["target_instrument_text"] or ""
-            row = finder.find(text) or finder.find(ref["quote"])
+            row = find.find(text) or find.find(ref["quote"])
             if row and instrument_of(row) in codes:
                 continue
             if row:
-                ident, name, key, tipo = f"act:{row['tipo']}/{row['key']}", act_name(row), row["key"], row["tipo"]
+                ident = f"act:{row['tipo']}/{row['key']}"
             else:
                 number = number_key(text) or number_key(ref["quote"])
                 if not number:
                     continue  # "daquele diploma", a treaty, an act named only by a word: nothing to look up
-                ident, name, key, tipo = f"cited:{number}", text or ref["quote"], None, None
-            entry = cited.setdefault(ident, {"id": ident, "key": key, "tipo": tipo, "name": name, "articles": set(), "quote": core.plain(ref["quote"])})
-            entry["articles"].add(a["id"])
-
-    # Acts that amended the articles, from DRE's notes; only those DRE consolidates.
-    amended: dict[str, dict] = {}
-    for a in members:
-        for note in c.amendments.get(a["id"], []):
-            row = finder.acts.find(note["amending_title"])
+                ident = f"cited:{number}"
+            e = entry(ident)
+            e["row"], e["name"] = row, act_name(row) if row else (text or ref["quote"])
+            e["quote"] = e["quote"] or core.plain(ref["quote"])
+            if aid not in e["cited"]:
+                e["cited"].append(aid)
+        for note in c.amendments.get(aid, []):
+            row = find.find(note["amending_title"])
             if not row or instrument_of(row) in codes:
                 continue
-            entry = amended.setdefault(f"act:{row['tipo']}/{row['key']}", {"row": row, "articles": set(), "dates": set()})
-            entry["articles"].add(a["id"])
+            e = entry(f"act:{row['tipo']}/{row['key']}")
+            e["row"], e["name"] = row, act_name(row)
+            if aid not in e["amended"]:
+                e["amended"].append(aid)
             when = core.published(note["amending_title"]) or note["effective_date"]
             if when:
-                entry["dates"].add(when)
+                e["dates"].add(when)
+    return out
 
+
+def load_definition(path: Path) -> dict:
+    from ptlaw import schema
+
+    definition = json.loads(path.read_text(encoding="utf-8"))
+    schema.check(definition, "subject_definition", where=path.name)
+    if definition["slug"] != path.stem:
+        raise SystemExit(f"{path.name}: slug {definition['slug']!r} differs from the file name")
+    return definition
+
+
+def definitions(folder: Path = DEFINITIONS) -> list[dict]:
+    return [load_definition(p) for p in sorted(folder.glob("*.json"))]
+
+
+def seed(c: core.Corpus, spec: dict) -> dict:
+    """One subject's entries, from its definition and the database alone."""
+    find = finder(c)
+    codes = set(c.instruments)
+    members: dict[str, dict] = {}
+
+    sections = []
+    for s in spec["sections"]:
+        p = find_section(c, s["code"], s["epigrafe"])
+        for a in section_articles(c, p["id"]):
+            members.setdefault(a["id"], a)
+        sections.append({"id": f"sec:{s['code']}:{p['id'].split('#', 1)[1]}", "code": s["code"], "section": p["id"], "label": p["label"], "epigrafe": core.clean_epigrafe(p["epigrafe"]), "provenance": {"source": "definicao"}})
+
+    ranges = []
+    for r in spec["articles"]:
+        arts = range_articles(c, r["code"], r["from"], r["to"])
+        if not arts:
+            raise SystemExit(f"subjects {spec['slug']}: {r['code']} articles {r['from']} to {r['to']} are not in the database")
+        if r.get("confirm"):
+            words = [fold(w) for w in r["confirm"]]
+            for a in arts:
+                if not any(w in text_of(a) for w in words):
+                    raise SystemExit(f"subjects {spec['slug']}: {a['id']} contains none of {r['confirm']}; the definition says every article of the range should")
+        for a in arts:
+            members.setdefault(a["id"], a)
+        entry = {"id": f"rng:{r['code']}/{r['from']}" + (f"-{r['to']}" if r["to"] != r["from"] else ""), "code": r["code"], "from": r["from"], "to": r["to"], "provenance": {"source": "definicao"}}
+        if r.get("note"):
+            entry["note"] = r["note"]
+        ranges.append(entry)
+
+    articles = []
+    for rule in spec["epigrafes"]:
+        inst = c.by_slug[rule["code"]]
+        pattern = words_pattern(rule["words"])
+        for a in c.articles[inst["id"]]:
+            if a["id"] in members or a["body"] != inst["principal_body"] or not pattern.search(fold(core.clean_epigrafe(a["epigrafe"]))):
+                continue
+            members[a["id"]] = a
+            articles.append({"id": f"art:{rule['code']}/{core.article_key(inst, a['id'])}", "code": rule["code"], "article": core.article_key(inst, a["id"]), "provenance": {"source": "seed", "rule": "epigrafe"}})
+
+    # The proposed acts: by number, confirmed by their own summary, or the run stops.
     acts_out = []
-    for ident, e in cited.items():
-        n = len(e["articles"])
-        acts_out.append({
-            "id": ident, "key": e["key"], "tipo": e["tipo"], "name": e["name"], "role": "citado",
-            "provenance": {"source": "seed", "rule": "cited", "detail": RULES["cited"].format(n=n, articles=plural(n, "artigo", "artigos"))},
-            "evidence": {"articles": sorted(e["articles"], key=lambda i: c.provisions[i]["ord"]), "quote": e["quote"]},
-        })
-    for ident, e in amended.items():
-        if ident in cited:
-            continue
-        row, n = e["row"], len(e["articles"])
-        budget = bool(BUDGET.search(fold(f"{row.get('designacao') or ''} {row.get('titulo') or ''}")))
-        rule = "budget" if budget else "amended"
-        acts_out.append({
-            "id": ident, "key": row["key"], "tipo": row["tipo"], "name": act_name(row), "role": "norma do OE" if budget else "alteração",
-            "provenance": {"source": "seed", "rule": rule, "detail": RULES[rule].format(n=n, articles=plural(n, "artigo", "artigos"))},
-            "evidence": {"articles": sorted(e["articles"], key=lambda i: c.provisions[i]["ord"]), "dates": sorted(e["dates"])},
-        })
-    rank = {"cited": 0, "budget": 1, "amended": 2}
-    acts_out.sort(key=lambda x: (rank[x["provenance"]["rule"]], -len(x["evidence"]["articles"]), x["name"]))
-
-    # Keyword matches on the catalog, apart.
+    for d in spec["acts"]:
+        row = find.number(d["tipo"], d["numero"])
+        if not row:
+            raise SystemExit(f"subjects {spec['slug']}: {d['tipo']} {d['numero']} is not in DRE's catalog; it cannot be proposed")
+        if fold(d["confirm"]) not in summary(row):
+            raise SystemExit(f"subjects {spec['slug']}: the catalog's summary of {act_name(row)} does not contain {d['confirm']!r}: {row.get('designacao')!r}")
+        acts_out.append({"id": f"act:{row['tipo']}/{row['key']}", "key": row["key"], "tipo": row["tipo"], "name": act_name(row), "role": d["role"], "provenance": {"source": "definicao"}})
     taken = {x["id"] for x in acts_out}
+
+    auto = []
+    for ident, e in evidence(c, list(members)).items():
+        if ident in taken:
+            continue
+        row = e["row"]
+        if e["cited"]:
+            auto.append((0, -len(e["cited"]), {"id": ident, "key": row["key"] if row else None, "tipo": row["tipo"] if row else None, "name": e["name"], "role": "citado", "provenance": {"source": "seed", "rule": "cited"}}))
+        elif e["amended"]:
+            budget = bool(BUDGET.search(summary(row)))
+            auto.append((1 if budget else 2, -len(e["amended"]), {"id": ident, "key": row["key"], "tipo": row["tipo"], "name": e["name"], "role": "norma do OE" if budget else "alteração", "provenance": {"source": "seed", "rule": "budget" if budget else "amended"}}))
+    auto.sort(key=lambda x: (x[0], x[1], x[2]["name"], x[2]["id"]))
+    acts_out += [x[2] for x in auto]
+    taken |= {x[2]["id"] for x in auto}
+
+    # Keyword matches on the catalog's summaries, apart.
     pattern = words_pattern(spec["keywords"])
+    excluded = words_pattern(spec["exclude"]) if spec["exclude"] else None
     related = []
     for row in sorted(c.catalog.values(), key=lambda r: (r.get("data_publicacao") or "", r["key"]), reverse=True):
         ident = f"act:{row['tipo']}/{row['key']}"
         if ident in taken or row["tipo"] in NOT_NORMATIVE or instrument_of(row) in codes:
             continue
-        hay = fold(f"{row.get('titulo') or ''} {row.get('designacao') or ''}")
-        if not pattern.search(hay):
+        hay = fold(row.get("designacao") or "")
+        if not pattern.search(hay) or (excluded and excluded.search(hay)):
             continue
         hit = [w for w in spec["keywords"] if words_pattern([w]).search(hay)]
-        related.append({
-            "id": ident, "key": row["key"], "tipo": row["tipo"], "name": act_name(row), "matched": hit,
-            "provenance": {"source": "seed", "rule": "title", "detail": RULES["title"].format(words=quoted(hit))},
-        })
+        related.append({"id": ident, "key": row["key"], "tipo": row["tipo"], "name": act_name(row), "matched": hit, "provenance": {"source": "seed", "rule": "title"}})
 
     return {
         "slug": spec["slug"], "title": spec["title"], "scope": spec["scope"], "as_of": c.as_of,
-        "seed": {"generator": GENERATOR, "spec": {k: spec[k] for k in ("sections", "epigrafes", "keywords")}},
-        "code_sections": sections, "code_articles": articles, "acts": acts_out,
+        "seed": {"generator": GENERATOR, "definition": f"datasets/subjects/definitions/{spec['slug']}.json",
+                 "epigrafes": spec["epigrafes"], "keywords": spec["keywords"], "exclude": spec["exclude"]},
+        "code_sections": sections, "code_ranges": ranges, "code_articles": articles, "acts": acts_out,
         "related_by_title": related, "withdrawn": [],
     }
 
 
-LISTS = ("code_sections", "code_articles", "acts", "related_by_title")
-
-
 def merge(old: dict | None, fresh: dict) -> dict:
-    """The fresh seed, keeping what lawyers did: their entries stay as they are, and an entry
+    """The fresh entries, keeping what lawyers did: their entries stay as they are, and an entry
     they withdrew is not brought back."""
     if not old:
         return fresh
@@ -309,8 +339,9 @@ def dump(subject: dict) -> str:
     return json.dumps(subject, ensure_ascii=False, indent=1) + "\n"
 
 
-def write_all(c: core.Corpus, folder: Path = SUBJECTS, specs: list[dict] = SPECS, check: bool = False) -> list[Path]:
+def write_all(c: core.Corpus, folder: Path = SUBJECTS, specs: list[dict] | None = None, check: bool = False) -> list[Path]:
     """Write (or, with check, compare) every subject file. Returns the files that changed."""
+    specs = definitions() if specs is None else specs
     folder.mkdir(parents=True, exist_ok=True)
     changed = []
     for spec in specs:
@@ -341,6 +372,18 @@ def read_block(body: str) -> dict:
     return data
 
 
+def entry_label(entry: dict) -> str:
+    if entry.get("name"):
+        return entry["name"]
+    if entry.get("epigrafe"):
+        return f"{entry['label']} · {entry['epigrafe']}"
+    if entry.get("from"):
+        return f"{entry['code'].upper()} {entry['from']}–{entry['to']}"
+    if entry.get("article"):
+        return f"{entry['code'].upper()} {entry['article']}"
+    return entry["id"]
+
+
 def apply(subject: dict, data: dict, by: str, date: str, act: dict | None = None, role: str | None = None, note: str | None = None) -> dict:
     """A lawyer's reading, merged into a subject: confirm, withdraw, or add an act."""
     if data.get("subject") != subject["slug"]:
@@ -356,7 +399,7 @@ def apply(subject: dict, data: dict, by: str, date: str, act: dict | None = None
                     continue
                 if kind == "subject_withdraw":
                     del subject[name][i]
-                    subject["withdrawn"].append({"id": entry["id"], "name": entry.get("name") or entry.get("epigrafe") or entry["id"], **stamp, "was": entry["provenance"]})
+                    subject["withdrawn"].append({"id": entry["id"], "name": entry_label(entry), **stamp, "was": entry["provenance"]})
                     return subject
                 entry = dict(entry, provenance={**stamp, "was": entry["provenance"]})
                 if role and name == "acts":
@@ -378,7 +421,7 @@ def apply(subject: dict, data: dict, by: str, date: str, act: dict | None = None
         subject["related_by_title"] = [x for x in subject["related_by_title"] if x["id"] != ident]
         subject["withdrawn"] = [x for x in subject["withdrawn"] if x["id"] != ident]
         subject["acts"] = [x for x in subject["acts"] if x["id"] != ident]
-        subject["acts"].append({"id": ident, "key": act["key"], "tipo": act["tipo"], "name": act_name(act), "role": role or "outro", "provenance": stamp, "evidence": {}})
+        subject["acts"].append({"id": ident, "key": act["key"], "tipo": act["tipo"], "name": act_name(act), "role": role or "outro", "provenance": stamp})
         return subject
     raise SystemExit(f"a {kind} contribution is not a change to a subject; read it by hand")
 
@@ -389,11 +432,11 @@ def main() -> None:
     parser.add_argument("issue", nargs="?", type=Path, help="apply: the issue body, saved to a file")
     parser.add_argument("--db", type=Path, default=ROOT / "build" / "ptlaw.sqlite")
     parser.add_argument("--as-of", default="2026-12-10")
-    parser.add_argument("--check", action="store_true", help="seed: fail if a committed file differs from a fresh seed")
+    parser.add_argument("--check", action="store_true", help="seed: fail if a committed file differs from a fresh run")
     parser.add_argument("--by", help="apply: the name the reading is recorded under")
     parser.add_argument("--date", help="apply: YYYY-MM-DD")
     parser.add_argument("--act", help="apply: catalog key of the act the reader suggested")
-    parser.add_argument("--role", help="apply: the act's role (regime geral, regulamentação, norma do OE, …)")
+    parser.add_argument("--role", help="apply: the act's role (" + ", ".join(ROLES) + ")")
     parser.add_argument("--note", help="apply: a line from the reading")
     args = parser.parse_args()
     if not args.db.exists():

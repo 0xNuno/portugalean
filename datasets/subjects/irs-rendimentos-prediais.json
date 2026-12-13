@@ -1,32 +1,25 @@
 {
  "slug": "irs-rendimentos-prediais",
  "title": "IRS: rendimentos prediais (categoria F)",
- "scope": "A tributação em IRS das rendas e outros rendimentos de prédios: o que são rendimentos da categoria F, como se determina o rendimento e que deduções se admitem.",
+ "scope": "A tributação em IRS das rendas e outros rendimentos de prédios: o que são rendimentos da categoria F, como se determina o rendimento, deduções e perdas, taxa especial, retenção na fonte e recibos de renda.",
  "as_of": "2026-12-10",
  "seed": {
   "generator": "portal/subjects_seed.py",
-  "spec": {
-   "sections": [
-    {
-     "code": "cirs",
-     "epigrafe": "Rendimentos prediais"
-    }
-   ],
-   "epigrafes": [
-    {
-     "code": "cirs",
-     "words": [
-      "categoria F"
-     ]
-    }
-   ],
-   "keywords": [
-    "rendimentos prediais",
-    "categoria F",
-    "imposto sobre o rendimento das pessoas singulares",
-    "IRS"
-   ]
-  }
+  "definition": "datasets/subjects/definitions/irs-rendimentos-prediais.json",
+  "epigrafes": [
+   {
+    "code": "cirs",
+    "words": [
+     "categoria F"
+    ]
+   }
+  ],
+  "keywords": [
+   "rendimentos prediais",
+   "categoria F",
+   "quitação de rendas"
+  ],
+  "exclude": []
  },
  "code_sections": [
   {
@@ -36,25 +29,102 @@
    "label": "Secção V",
    "epigrafe": "Rendimentos prediais",
    "provenance": {
-    "source": "seed",
-    "rule": "section",
-    "detail": "artigos de «Secção V · Rendimentos prediais» do Código do IRS, na estrutura do texto consolidado do DRE"
+    "source": "definicao"
    }
   }
  ],
- "code_articles": [
+ "code_ranges": [
   {
-   "id": "art:cirs/8",
+   "id": "rng:cirs/8",
    "code": "cirs",
-   "article": "8",
+   "from": "8",
+   "to": "8",
+   "provenance": {
+    "source": "definicao"
+   }
+  },
+  {
+   "id": "rng:cirs/55",
+   "code": "cirs",
+   "from": "55",
+   "to": "55",
+   "provenance": {
+    "source": "definicao"
+   }
+  },
+  {
+   "id": "rng:cirs/72",
+   "code": "cirs",
+   "from": "72",
+   "to": "72",
+   "provenance": {
+    "source": "definicao"
+   }
+  },
+  {
+   "id": "rng:cirs/101",
+   "code": "cirs",
+   "from": "101",
+   "to": "101",
+   "provenance": {
+    "source": "definicao"
+   }
+  },
+  {
+   "id": "rng:cirs/115",
+   "code": "cirs",
+   "from": "115",
+   "to": "115",
+   "provenance": {
+    "source": "definicao"
+   }
+  }
+ ],
+ "code_articles": [],
+ "acts": [
+  {
+   "id": "act:portaria/2015-71124567",
+   "key": "2015-71124567",
+   "tipo": "portaria",
+   "name": "Portaria n.º 98-A/2015",
+   "role": "regulamentação",
+   "provenance": {
+    "source": "definicao"
+   }
+  },
+  {
+   "id": "act:decreto-lei/1989-34554075",
+   "key": "1989-34554075",
+   "tipo": "decreto-lei",
+   "name": "Decreto-Lei n.º 215/89",
+   "role": "citado",
    "provenance": {
     "source": "seed",
-    "rule": "epigrafe",
-    "detail": "artigo do CIRS com «categoria F» na epígrafe"
+    "rule": "cited"
    }
-  }
- ],
- "acts": [
+  },
+  {
+   "id": "act:decreto-lei/1994-115749405",
+   "key": "1994-115749405",
+   "tipo": "decreto-lei",
+   "name": "Decreto-Lei n.º 163/94",
+   "role": "citado",
+   "provenance": {
+    "source": "seed",
+    "rule": "cited"
+   }
+  },
+  {
+   "id": "act:decreto-lei/1998-34438775",
+   "key": "1998-34438775",
+   "tipo": "decreto-lei",
+   "name": "Decreto-Lei n.º 398/98",
+   "role": "citado",
+   "provenance": {
+    "source": "seed",
+    "rule": "cited"
+   }
+  },
   {
    "id": "act:lei/2020-130893466",
    "key": "2020-130893466",
@@ -63,36 +133,73 @@
    "role": "norma do OE",
    "provenance": {
     "source": "seed",
-    "rule": "budget",
-    "detail": "lei do Orçamento do Estado que alterou 1 artigo desta matéria"
-   },
-   "evidence": {
-    "articles": [
-     "pt/lei/82-e/2014#b1/art-8"
-    ],
-    "dates": [
-     "2020-03-31"
-    ]
+    "rule": "budget"
    }
   },
   {
-   "id": "act:decreto-lei/2024-887317007",
-   "key": "2024-887317007",
-   "tipo": "decreto-lei",
-   "name": "Decreto-Lei n.º 57/2024",
-   "role": "alteração",
+   "id": "act:lei/2022-205695052",
+   "key": "2022-205695052",
+   "tipo": "lei",
+   "name": "Lei n.º 24-D/2022",
+   "role": "norma do OE",
    "provenance": {
     "source": "seed",
-    "rule": "amended",
-    "detail": "alterou 1 artigo desta matéria (notas de alteração do DRE)"
-   },
-   "evidence": {
-    "articles": [
-     "pt/lei/82-e/2014#b1/art-41"
-    ],
-    "dates": [
-     "2024-09-10"
-    ]
+    "rule": "budget"
+   }
+  },
+  {
+   "id": "act:lei/2023-836109751",
+   "key": "2023-836109751",
+   "tipo": "lei",
+   "name": "Lei n.º 82/2023",
+   "role": "norma do OE",
+   "provenance": {
+    "source": "seed",
+    "rule": "budget"
+   }
+  },
+  {
+   "id": "act:lei/2022-185325094",
+   "key": "2022-185325094",
+   "tipo": "lei",
+   "name": "Lei n.º 12/2022",
+   "role": "norma do OE",
+   "provenance": {
+    "source": "seed",
+    "rule": "budget"
+   }
+  },
+  {
+   "id": "act:lei/2018-117551927",
+   "key": "2018-117551927",
+   "tipo": "lei",
+   "name": "Lei n.º 71/2018",
+   "role": "norma do OE",
+   "provenance": {
+    "source": "seed",
+    "rule": "budget"
+   }
+  },
+  {
+   "id": "act:lei/2017-114425596",
+   "key": "2017-114425596",
+   "tipo": "lei",
+   "name": "Lei n.º 114/2017",
+   "role": "norma do OE",
+   "provenance": {
+    "source": "seed",
+    "rule": "budget"
+   }
+  },
+  {
+   "id": "act:lei/2024-902119318",
+   "key": "2024-902119318",
+   "tipo": "lei",
+   "name": "Lei n.º 45-A/2024",
+   "role": "norma do OE",
+   "provenance": {
+    "source": "seed",
+    "rule": "budget"
    }
   },
   {
@@ -103,46 +210,7 @@
    "role": "alteração",
    "provenance": {
     "source": "seed",
-    "rule": "amended",
-    "detail": "alterou 1 artigo desta matéria (notas de alteração do DRE)"
-   },
-   "evidence": {
-    "articles": [
-     "pt/lei/82-e/2014#b1/art-41"
-    ],
-    "dates": [
-     "2023-10-06"
-    ]
-   }
-  }
- ],
- "related_by_title": [
-  {
-   "id": "act:portaria/2021-154478448",
-   "key": "2021-154478448",
-   "tipo": "portaria",
-   "name": "Portaria n.º 8/2021",
-   "matched": [
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
-   }
-  },
-  {
-   "id": "act:lei/2020-141076838",
-   "key": "2020-141076838",
-   "tipo": "lei",
-   "name": "Lei n.º 48/2020",
-   "matched": [
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
+    "rule": "amended"
    }
   },
   {
@@ -150,171 +218,57 @@
    "key": "2016-105703328",
    "tipo": "decreto-lei",
    "name": "Decreto-Lei n.º 41/2016",
-   "matched": [
-    "imposto sobre o rendimento das pessoas singulares"
-   ],
+   "role": "alteração",
    "provenance": {
     "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «imposto sobre o rendimento das pessoas singulares»"
+    "rule": "amended"
    }
   },
   {
-   "id": "act:portaria/2015-71124567",
-   "key": "2015-71124567",
-   "tipo": "portaria",
-   "name": "Portaria n.º 98-A/2015",
-   "matched": [
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
-   }
-  },
-  {
-   "id": "act:portaria/2010-937446085",
-   "key": "2010-937446085",
-   "tipo": "portaria",
-   "name": "Portaria n.º 1303/2010",
-   "matched": [
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
-   }
-  },
-  {
-   "id": "act:portaria/2003-151734225",
-   "key": "2003-151734225",
-   "tipo": "portaria",
-   "name": "Portaria n.º 523/2003",
-   "matched": [
-    "imposto sobre o rendimento das pessoas singulares",
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «imposto sobre o rendimento das pessoas singulares» ou «IRS»"
-   }
-  },
-  {
-   "id": "act:portaria/2001-177307831",
-   "key": "2001-177307831",
-   "tipo": "portaria",
-   "name": "Portaria n.º 1011/2001",
-   "matched": [
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
-   }
-  },
-  {
-   "id": "act:decreto-lei/2001-34481775",
-   "key": "2001-34481775",
+   "id": "act:decreto-lei/2024-887317007",
+   "key": "2024-887317007",
    "tipo": "decreto-lei",
-   "name": "Decreto-Lei n.º 198/2001",
-   "matched": [
-    "imposto sobre o rendimento das pessoas singulares"
-   ],
+   "name": "Decreto-Lei n.º 57/2024",
+   "role": "alteração",
    "provenance": {
     "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «imposto sobre o rendimento das pessoas singulares»"
+    "rule": "amended"
    }
   },
   {
-   "id": "act:decreto-legislativo-regional/2001-957618011",
-   "key": "2001-957618011",
-   "tipo": "decreto-legislativo-regional",
-   "name": "Decreto Legislativo Regional n.º 14/2001/M",
-   "matched": [
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
-   }
-  },
-  {
-   "id": "act:decreto-legislativo-regional/2001-176886760",
-   "key": "2001-176886760",
-   "tipo": "decreto-legislativo-regional",
-   "name": "Decreto Legislativo Regional n.º 3/2001/M",
-   "matched": [
-    "imposto sobre o rendimento das pessoas singulares",
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «imposto sobre o rendimento das pessoas singulares» ou «IRS»"
-   }
-  },
-  {
-   "id": "act:decreto-legislativo-regional/2000-957617998",
-   "key": "2000-957617998",
-   "tipo": "decreto-legislativo-regional",
-   "name": "Decreto Legislativo Regional n.º 5/2000/M",
-   "matched": [
-    "IRS"
-   ],
-   "provenance": {
-    "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
-   }
-  },
-  {
-   "id": "act:decreto-lei/1998-886722885",
-   "key": "1998-886722885",
+   "id": "act:decreto-lei/2026-1124729375",
+   "key": "2026-1124729375",
    "tipo": "decreto-lei",
-   "name": "Decreto-Lei n.º 31/98",
-   "matched": [
-    "IRS"
-   ],
+   "name": "Decreto-Lei n.º 97/2026",
+   "role": "alteração",
    "provenance": {
     "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
+    "rule": "amended"
    }
   },
   {
-   "id": "act:decreto-lei/1991-34576475",
-   "key": "1991-34576475",
-   "tipo": "decreto-lei",
-   "name": "Decreto-Lei n.º 267/91",
-   "matched": [
-    "imposto sobre o rendimento das pessoas singulares"
-   ],
+   "id": "act:lei/2019-124821531",
+   "key": "2019-124821531",
+   "tipo": "lei",
+   "name": "Lei n.º 119/2019",
+   "role": "alteração",
    "provenance": {
     "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «imposto sobre o rendimento das pessoas singulares»"
+    "rule": "amended"
    }
   },
   {
-   "id": "act:decreto-lei/1988-114509727",
-   "key": "1988-114509727",
-   "tipo": "decreto-lei",
-   "name": "Decreto-Lei n.º 492/88",
-   "matched": [
-    "IRS"
-   ],
+   "id": "act:lei/2023-213498858",
+   "key": "2023-213498858",
+   "tipo": "lei",
+   "name": "Lei n.º 21/2023",
+   "role": "alteração",
    "provenance": {
     "source": "seed",
-    "rule": "title",
-    "detail": "o título ou o sumário no catálogo do DRE contém «IRS»"
+    "rule": "amended"
    }
   }
  ],
+ "related_by_title": [],
  "withdrawn": []
 }

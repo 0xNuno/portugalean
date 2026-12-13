@@ -141,18 +141,22 @@ words lists what the drawing has (revoked, missing, between codes, acts, outside
 
 ### Matérias and contributions (`features/materias.py`, `features/contribute.py`)
 
-`lei/materias/<slug>.html` gathers the law of one subject: the articles of the code sections
-it names (grouped, linked), the acts around them with their state in DRE's catalog and the
-whole-corpus report, State Budget laws that touched them, a graph of their citations
-(`data/materias/<slug>.graph.json`, drawn by `graph.js` when present, always also as a list),
-what changed in the last 12 months, and what the page does not cover. Each page reads
-`datasets/subjects/<slug>.json` (`schemas/subject.schema.json`). Those files are seeded by rules
-anyone can rerun, and every entry names its rule or the lawyer who confirmed it; acts found
-only by words in their titles are kept apart as "possivelmente relacionados".
+`lei/materias/<slug>.html` gathers the law of one subject. It leads with the core a person
+proposed in the subject's definition (`datasets/subjects/definitions/<slug>.json`,
+`schemas/subject_definition.schema.json`): acts by number with a role, each checked against
+DRE's catalog by number and by words its summary must contain, and code sections and article
+ranges, checked against the database; the run stops on anything it cannot verify. Then come
+what rules found automatically (articles by heading words, acts cited by or that amended the
+articles, State Budget laws among them), acts whose summaries only contain a keyword (apart,
+folded), a graph of the citations (`data/materias/<slug>.graph.json`, at most 80 nodes, always
+also as a list), what changed in the last 12 months, and what the page does not cover. Every
+entry says where it came from: "Proposta na definição", "Automático: <rule>", or a lawyer's name
+and date. The generated `datasets/subjects/<slug>.json` (`schemas/subject.schema.json`) holds no
+counts; the page computes them from the database.
 
 ```
-python3 portal/subjects_seed.py            # reseed; keeps lawyers' confirmations and withdrawals
-python3 portal/subjects_seed.py --check    # fail if the committed files differ from a fresh seed
+python3 portal/subjects_seed.py            # regenerate; keeps lawyers' confirmations and withdrawals
+python3 portal/subjects_seed.py --check    # fail if the committed files differ (also a test, when the database is built)
 python3 portal/subjects_seed.py apply issue.md --by "Nome" --date 2026-12-12 [--act KEY --role "regime geral"]
 ```
 
