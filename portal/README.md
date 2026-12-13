@@ -113,6 +113,21 @@ port 8765.
 - **Document check export**: copy the report as text, download CSV (semicolons, formula
   guard), print view with the dates it was checked against.
 
+### Lawyer tools (`features/lawyer.py`)
+
+- **Linha do tempo** on article pages: every amendment, newest first, with the act, the day it
+  was published, the day it took effect and a link to DRE; the act that gave the wording shown
+  is marked, and so is one that takes effect after the data's date.
+- **`alteracoes.html`**: amendments of the last 12 months before the data's date, by month and
+  act, and those already published with a later effect, plus the full report's pending repeals.
+- **Feeds**: `feeds/<code>.xml` and `feeds/todos.xml`, Atom 1.0, the 100 newest entries (one per
+  act and code). Links are relative to the feed unless `PORTAL_SITE_URL` (e.g.
+  `https://microchipgnu.github.io/portugalean/lei/`) is set when building.
+- **`definicoes.html`** and **`prazos.html`** (`prazos/<code>.html`): terms defined and time limits
+  stated in the text, found by fixed rules that prefer leaving one out to showing a wrong one.
+- **Ver também** on article pages: up to six articles sharing citations with this one
+  (co-citation and bibliographic coupling, weighted by Adamic–Adar), none linked to it directly.
+
 ## Tests
 
 ```
