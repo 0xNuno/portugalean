@@ -169,3 +169,27 @@ node --test portal/worker/worker.test.mjs   # the service: MCP, quotas under con
 - Readings still go through GitHub. A form that does not need an account needs a small
   service that opens the issue for the reader; the worker is the natural place for it.
 - No alerts yet: they need a snapshot every day (PROGRESS.md, milestone 8).
+
+## Features
+
+### Tools (`features/tools.py`)
+
+- **Pesquisar** (`pesquisa.html`): full-text search of every article. Words must all appear;
+  `"…"` or `«…»` is an exact phrase; `arrend*` a prefix. Accents, case, plural/singular and the
+  spelling before the 1990 agreement (`acção`/`ação`, `efectivo`/`efetivo`) are folded the same
+  way at build time (`tools.norm`) and in the browser (`assets/search-text.js`); a test checks
+  they agree. Ranked with BM25, headings count more. Each code's index is
+  `data/text/<code>.json` (the text as the page shows it, where each unit starts, and word ->
+  articles), fetched only when that code is searched: 7.1 MB for all nine, 1.9 MB gzipped.
+- **Citar** on every article (slot `head`): the citation in Portuguese legal style
+  ("artigo 1083.º, n.º 2, alínea a), do Código Civil"; the approving decree and other annexes
+  name the act: "artigo 1.º do Decreto-Lei n.º 47344, de 25 de novembro de 1966"), optionally
+  "na redação dada pela Lei n.º …" when the act of the present wording is known (article only),
+  the stable id and the link. A `§` in the margin of each número and alínea does the same for
+  the unit (`assets/cite.js`).
+- **Pasta** (`pasta.html`, `assets/dossier.js`): saved articles and units with the visitor's own
+  notes, reordered, copied as text (or HTML) for a parecer with the as-of date, or downloaded
+  as .txt. Kept in localStorage; nothing is sent.
+- **Palette** (`assets/palette.js`): Ctrl-K / ⌘K, or `/` when not typing, on every page: an
+  article ("1083 cc"), a code, any page in the top bar or the home tool list
+  (`data/palette.json`), or the words in the full-text search.
